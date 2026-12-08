@@ -6,15 +6,24 @@ Built for both developers and shell-based AI coding agents (`--json` on every co
 
 ## Install
 
-```bash
-# Run directly without installing
-npx github:AtlanticaAI/atlantica-cli --help
+Published on JSR at [jsr.io/@atlantica/cli](https://jsr.io/@atlantica/cli):
 
-# Or install globally
+```bash
+# Run directly with Deno
+deno run -A jsr:@atlantica/cli/bin --help
+
+# Or install globally with Deno
+deno install -gA -n atlantica jsr:@atlantica/cli/bin
+
+# Add to a Node/npm project from JSR
+npx jsr add @atlantica/cli
+
+# Or run / install directly from GitHub with Node
+npx github:AtlanticaAI/atlantica-cli --help
 npm install -g github:AtlanticaAI/atlantica-cli
 ```
 
-Requires Node.js `>= 18.18.0`.
+Requires Node.js `>= 18.18.0` or Deno.
 
 ## Quickstart
 
