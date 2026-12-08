@@ -1,0 +1,46 @@
+{
+  "name": "@atlantica/cli",
+  "version": "0.1.0",
+  "description": "Official zero-dependency CLI for Atlantica AI: Moroccan Darija & Tamazight chat, audio transcription, voice synthesis, Model Router, MAD cost estimation, and deterministic Tifinagh conversion.",
+  "type": "module",
+  "bin": {
+    "atlantica": "./bin/atlantica.mjs"
+  },
+  "exports": {
+    ".": "./src/cli.mjs",
+    "./client": "./src/client.mjs",
+    "./tifinagh": "./src/tifinagh.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "atlantica",
+    "cli",
+    "ai",
+    "morocco",
+    "darija",
+    "tamazight",
+    "tifinagh",
+    "arabic",
+    "openrouter",
+    "elevenlabs",
+    "mcp"
+  ],
+  "author": "Atlantica Team <contact@atlantica.ma>",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AtlanticaAI/atlantica-cli.git"
+  },
+  "homepage": "https://atlantica.ma/models",
+  "engines": {
+    "node": ">=18.18.0"
+  }
+}
