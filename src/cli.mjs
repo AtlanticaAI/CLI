@@ -1,3 +1,4 @@
+// @ts-self-types="./cli.d.ts"
 import { CLI_VERSION, CliError } from "./client.mjs";
 import { resolveRuntime } from "./config.mjs";
 import { createStyler, printJson } from "./format.mjs";

@@ -1,3 +1,4 @@
+// @ts-self-types="./tifinagh.d.ts"
 /**
  * @atlantica/tifinagh: Deterministic 3-script Moroccan Tamazight converter.
  * Supports IRCAM Neo-Tifinagh, everyday Moroccan Latin, and Moroccan Arabic script.

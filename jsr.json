@@ -1,0 +1,21 @@
+{
+  "name": "@atlantica/cli",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/cli.mjs",
+    "./bin": "./bin/atlantica.mjs",
+    "./client": "./src/client.mjs",
+    "./tifinagh": "./src/tifinagh.mjs"
+  },
+  "publish": {
+    "include": [
+      "LICENSE",
+      "README.md",
+      "jsr.json",
+      "package.json",
+      "bin/",
+      "src/"
+    ]
+  }
+}
