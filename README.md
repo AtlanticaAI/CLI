@@ -7,14 +7,11 @@ Built for both developers and shell-based AI coding agents (`--json` on every co
 ## Install
 
 ```bash
-# Run without installing
-npx @atlantica/cli --help
+# Run directly without installing
+npx github:AtlanticaAI/atlantica-cli --help
 
 # Or install globally
-npm install -g @atlantica/cli
-
-# Or directly from GitHub
-npx github:AtlanticaAI/atlantica-cli health
+npm install -g github:AtlanticaAI/atlantica-cli
 ```
 
 Requires Node.js `>= 18.18.0`.
