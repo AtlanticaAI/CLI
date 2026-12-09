@@ -19,8 +19,8 @@ deno install -gA -n atlantica jsr:@atlantica/cli/bin
 npx jsr add @atlantica/cli
 
 # Or run / install directly from GitHub with Node
-npx github:AtlanticaAI/atlantica-cli --help
-npm install -g github:AtlanticaAI/atlantica-cli
+npx github:AtlanticaAI/CLI --help
+npm install -g github:AtlanticaAI/CLI
 ```
 
 Requires Node.js `>= 18.18.0` or Deno.

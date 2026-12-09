@@ -37,7 +37,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/AtlanticaAI/atlantica-cli.git"
+    "url": "https://github.com/AtlanticaAI/CLI.git"
   },
   "homepage": "https://atlantica.ma/models",
   "engines": {
