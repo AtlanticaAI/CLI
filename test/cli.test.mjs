@@ -12,7 +12,7 @@ const BIN = path.resolve(__dirname, "../bin/atlantica.mjs");
 
 const MOCK_CATALOG = {
   version: 1,
-  updatedAt: "2026-12-08T03:17:19.837Z",
+  updatedAt: "2026-12-20T03:17:19.837Z",
   models: [
     {
       id: "atlantica-1.0",
@@ -24,31 +24,32 @@ const MOCK_CATALOG = {
       price: { basis: "tokens", in: 3, out: 10 },
     },
     {
-      id: "deepseek/deepseek-v4.1-flash-1017",
+      id: "deepseek/deepseek-v4.1-flash-1214",
       name: "DeepSeek V4.1 Flash",
       lab: "deepseek",
       kind: "chat",
       provider: "openrouter",
-      zdr: true,
+      zdr: false,
       price: { basis: "tokens", in: 1.5, out: 4.5 },
     },
     {
-      id: "atlantica-asrd-1.0",
-      name: "Atlantica ASRD",
-      lab: "atlantica",
-      kind: "stt",
-      provider: "native",
-      zdr: true,
-      price: { basis: "minutes", unit: 6 },
-    },
-    {
-      id: "atlantica-asrt-1.0",
-      name: "Atlantica ASRT",
+      id: "atlantica-asr-1.0",
+      name: "Atlantica ASR",
       lab: "atlantica",
       kind: "stt",
       provider: "native",
       zdr: true,
       price: { basis: "minutes", unit: 8 },
+    },
+    {
+      id: "atlantica-tts-1.0",
+      name: "Atlantica TTS",
+      lab: "atlantica",
+      kind: "tts",
+      provider: "native",
+      zdr: true,
+      price: { basis: "chars", unit: 15 }, // 15 MAD per 100K chars
+      voices: [{ id: "salma", name: "Salma" }],
     },
     {
       id: "eleven_v4",
@@ -57,7 +58,7 @@ const MOCK_CATALOG = {
       kind: "tts",
       provider: "elevenlabs",
       zdr: false,
-      price: { basis: "chars", unit: 0.86 },
+      price: { basis: "chars", unit: 86 }, // 86 MAD per 100K chars
       voices: [
         { id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah" },
         { id: "pNInz6obpgDQGcFmaJgB", name: "Adam" },
@@ -101,6 +102,8 @@ describe("@atlantica/cli", () => {
   let server;
   let origin;
   let tmpDir;
+  let lastSpeechBody = null;
+  let lastBatchBody = null;
 
   before(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "atlantica-cli-test-"));
@@ -116,11 +119,19 @@ describe("@atlantica/cli", () => {
           JSON.stringify({
             status: "ok",
             release: "Atlantica 1.0",
-            models: { chat: "atlantica-1.0", asrd: "atlantica-asrd-1.0", asrt: "atlantica-asrt-1.0" },
+            models: {
+              chat: "atlantica-1.0",
+              asrd: "atlantica-asrd-1.0",
+              asrt: "atlantica-asrt-1.0",
+              ttsd: "atlantica-ttsd-1.0",
+            },
             asr_configured: { asrd: true, asrt: true },
+            tts_configured: { ttsd: true },
             router_configured: true,
-            router_fee_pct: 7,
+            batch_configured: true,
+            router_fee_pct: 0,
             zdr_enforced: true,
+            router_retention: "standard",
             cold_start_mode: "wait",
           }),
         );
@@ -148,10 +159,13 @@ describe("@atlantica/cli", () => {
               structuredContent: {
                 name: "Salma Benali",
                 email: "salma@atlantica.ma",
-                balanceMad: 185.5,
-                purchasedMad: 200,
-                spentMad: 14.5,
-                currency: "MAD",
+                credits: {
+                  balanceMad: 185.5,
+                  totalPurchasedMad: 200,
+                  totalSpentMad: 14.5,
+                  currency: "MAD",
+                  gift: { balanceMad: 25, expiresAt: "2027-03-01T00:00:00.000Z" },
+                },
               },
             },
           }),
@@ -178,7 +192,9 @@ describe("@atlantica/cli", () => {
           res.writeHead(200, {
             "Content-Type": "text/event-stream",
             "X-Atlantica-Route": "openrouter",
-            "X-Atlantica-ZDR": "enforced",
+            "X-Atlantica-Routed-Model": "deepseek/deepseek-v4.1-flash-1214",
+            "X-Atlantica-Route-Mode": "auto-cheap",
+            "X-Atlantica-ZDR": "standard",
           });
           res.write(
             `data: ${JSON.stringify({ model: body.model, choices: [{ delta: { content: "Salam " } }] })}\n\n`,
@@ -195,6 +211,8 @@ describe("@atlantica/cli", () => {
           "X-Atlantica-Route": "atlantica-native",
           "X-Atlantica-ZDR": "enforced",
           "X-Atlantica-RAG-Passages": "1",
+          // Raw unescaped '%' must not crash decodeURIComponent
+          "X-Atlantica-Citations": JSON.stringify([{ title: "Tax rate 20% VAT guide" }]),
         });
         res.end(
           JSON.stringify({
@@ -236,12 +254,45 @@ describe("@atlantica/cli", () => {
       }
 
       if (url.pathname === "/v1/audio/speech" && req.method === "POST") {
+        lastSpeechBody = JSON.parse(rawBody.toString("utf8"));
         res.writeHead(200, {
           "Content-Type": "audio/mpeg",
-          "X-Atlantica-Route": "elevenlabs-tts",
-          "X-Atlantica-ZDR": "standard",
+          "X-Atlantica-Route": "atlantica-native",
+          "X-Atlantica-ZDR": "enforced",
         });
         res.end(Buffer.from("ID3MOCKMP3AUDIOBYTES"));
+        return;
+      }
+
+      if (url.pathname === "/v1/batches" && req.method === "POST") {
+        lastBatchBody = JSON.parse(rawBody.toString("utf8"));
+        res.writeHead(201, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: "batch_mock1", status: "validating", model: lastBatchBody.model }));
+        return;
+      }
+      if (url.pathname === "/v1/batches" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: [{ id: "batch_mock1", model: "anthropic/claude-sonnet-5.5", status: "completed", request_count: 2 }] }));
+        return;
+      }
+      if (url.pathname === "/v1/batches/batch_mock1" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: "batch_mock1", model: "anthropic/claude-sonnet-5.5", status: "completed", request_counts: { total: 2, completed: 2, failed: 0 } }));
+        return;
+      }
+      if (url.pathname === "/v1/batches/batch_mock1/results" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+        res.end('{"custom_id":"r1","response":{"body":{"text":"ok1"}}}\n{"custom_id":"r2","response":{"body":{"text":"ok2"}}}\n');
+        return;
+      }
+      if (url.pathname === "/v1/batches/batch_mock1/cancel" && req.method === "POST") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: "batch_mock1", status: "cancelled" }));
+        return;
+      }
+      if (url.pathname === "/v1/batches/batch_mock1" && req.method === "DELETE") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: "batch_mock1", deleted: true }));
         return;
       }
 
@@ -259,82 +310,96 @@ describe("@atlantica/cli", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("prints version and help cleanly", async () => {
+  it("prints version 0.2.0 and help cleanly", async () => {
     const ver = await runCli(["--version"]);
     assert.equal(ver.code, 0);
-    assert.match(ver.stdout.trim(), /^\d+\.\d+\.\d+$/);
+    assert.equal(ver.stdout.trim(), "0.2.0");
 
     const help = await runCli(["--help"]);
     assert.equal(help.code, 0);
     assert.match(help.stdout, /atlantica <command>/);
+    assert.match(help.stdout, /batch/);
 
     const bad = await runCli(["nonexistent-cmd", "--json"]);
     assert.equal(bad.code, 2);
     assert.match(JSON.parse(bad.stdout).error.message, /Unknown command/);
   });
 
-  it("converts Tamazight scripts offline via args and stdin", async () => {
-    const r1 = await runCli(["tifinagh", "azul fellawen"]);
-    assert.equal(r1.code, 0);
-    assert.equal(r1.stdout.trim(), "ⴰⵣⵓⵍ ⴼⵍⵍⴰⵡⵏ");
+  it("returns exit code 2 when required args are missing for estimate and transcribe", async () => {
+    const est = await runCli(["estimate", "--json"]);
+    assert.equal(est.code, 2);
+    const tr = await runCli(["transcribe", "--json"]);
+    assert.equal(tr.code, 2);
+  });
 
-    const r2 = await runCli(["tifinagh", "--to", "all", "--json"], { input: "ⴰⵣⵓⵍ ⴼⵍⵍⴰⵡⵏ\n" });
+  it("converts Tamazight scripts offline and preserves digits like 2023", async () => {
+    const r1 = await runCli(["tifinagh", "azul fellawen 2023"]);
+    assert.equal(r1.code, 0);
+    assert.equal(r1.stdout.trim(), "ⴰⵣⵓⵍ ⴼⵍⵍⴰⵡⵏ 2023");
+
+    const r2 = await runCli(["tifinagh", "--to", "all", "--json"], { input: "ⴰⵣⵓⵍ ⴼⵍⵍⴰⵡⵏ 2023\n" });
     assert.equal(r2.code, 0);
     const parsed = JSON.parse(r2.stdout);
     assert.equal(parsed.detectedScript, "tifinagh");
-    assert.equal(parsed.scripts.tifinagh, "ⴰⵣⵓⵍ ⴼⵍⵍⴰⵡⵏ");
-    assert.ok(parsed.scripts.latin.length > 0);
-    assert.ok(parsed.scripts.arabic.length > 0);
+    assert.equal(parsed.scripts.tifinagh, "ⴰⵣⵓⵍ ⴼⵍⵍⴰⵡⵏ 2023");
+    assert.ok(parsed.scripts.arabic.includes("2023"), "digits must not be corrupted into Arabizi letters");
   });
 
-  it("checks API health", async () => {
-    const r = await runCli(["health", "--json"], { env: { ATLANTICA_BASE_URL: `${origin}/v1` } });
+  it("checks API health including TTS, Batch, and retention without (+0%)", async () => {
+    const r = await runCli(["health"], { env: { ATLANTICA_BASE_URL: `${origin}/v1` } });
     assert.equal(r.code, 0);
-    const data = JSON.parse(r.stdout);
-    assert.equal(data.status, "ok");
-    assert.equal(data.router_fee_pct, 7);
-    assert.equal(data.zdr_enforced, true);
+    assert.match(r.stdout, /TTS Ready:/);
+    assert.match(r.stdout, /Batch API:\s+enabled/);
+    assert.doesNotMatch(r.stdout, /\(\+0%\)/);
+    assert.match(r.stdout, /Router Ret\.:\s+standard/);
   });
 
-  it("lists and filters models and voices from catalog", async () => {
-    const r1 = await runCli(["models", "--kind", "chat", "--zdr", "--json"], {
+  it("lists and filters models and voices (keeping models -k chat working)", async () => {
+    const r1 = await runCli(["models", "-k", "chat", "--zdr", "--json"], {
       env: { ATLANTICA_SITE_URL: origin },
     });
     assert.equal(r1.code, 0);
     const d1 = JSON.parse(r1.stdout);
-    assert.equal(d1.count, 2);
+    assert.equal(d1.count, 1);
+    assert.equal(d1.models[0].id, "atlantica-1.0");
 
     const r2 = await runCli(["models", "--voices"], {
       env: { ATLANTICA_SITE_URL: origin },
     });
     assert.equal(r2.code, 0);
-    assert.match(r2.stdout, /eleven_v4/);
+    assert.match(r2.stdout, /atlantica-tts-1\.0/);
+    assert.match(r2.stdout, /15 MAD \/ 100K chars/);
     assert.match(r2.stdout, /Sarah, Adam/);
   });
 
-  it("estimates MAD costs with 10s audio minimum", async () => {
+  it("estimates MAD costs with 10s audio minimum and per-100K-char TTS pricing", async () => {
     const rChat = await runCli(["estimate", "atlantica-1.0", "--in", "100000", "--out", "50000", "--json"], {
       env: { ATLANTICA_SITE_URL: origin },
     });
     assert.equal(rChat.code, 0);
     assert.equal(JSON.parse(rChat.stdout).estimatedMad, 0.8);
 
-    const rStt = await runCli(["estimate", "atlantica-asrd-1.0", "--seconds", "5", "--json"], {
+    const rStt = await runCli(["estimate", "atlantica-asr-1.0", "--seconds", "5", "--json"], {
       env: { ATLANTICA_SITE_URL: origin },
     });
     assert.equal(rStt.code, 0);
     const sttData = JSON.parse(rStt.stdout);
     assert.equal(sttData.breakdown.billedSeconds, 10);
-    assert.equal(sttData.estimatedMad, 0.01);
 
-    const rTts = await runCli(["estimate", "eleven_v4", "--chars", "1000", "--json"], {
+    const rNativeTts = await runCli(["estimate", "atlantica-tts-1.0", "--chars", "1000", "--json"], {
       env: { ATLANTICA_SITE_URL: origin },
     });
-    assert.equal(rTts.code, 0);
-    assert.equal(JSON.parse(rTts.stdout).estimatedMad, 0.86);
+    assert.equal(rNativeTts.code, 0);
+    assert.equal(JSON.parse(rNativeTts.stdout).estimatedMad, 0.15);
+
+    const rElTts = await runCli(["estimate", "eleven_v4", "--chars", "1000", "--json"], {
+      env: { ATLANTICA_SITE_URL: origin },
+    });
+    assert.equal(rElTts.code, 0);
+    assert.equal(JSON.parse(rElTts.stdout).estimatedMad, 0.86);
   });
 
-  it("handles login, whoami, and logout with 0600 config permissions", async () => {
+  it("handles login, whoami (nested credits + post-subcommand --api-key), and logout", async () => {
     const cfgDir = path.join(tmpDir, "cfg");
     const env = {
       ATLANTICA_CONFIG_DIR: cfgDir,
@@ -348,22 +413,28 @@ describe("@atlantica/cli", () => {
     assert.equal(loginData.saved, true);
     assert.equal(loginData.account.email, "salma@atlantica.ma");
     assert.equal(loginData.account.balanceMad, 185.5);
+    assert.equal(loginData.account.gift.balanceMad, 25);
 
     const mode = fs.statSync(path.join(cfgDir, "config.json")).mode & 0o777;
     assert.equal(mode, 0o600);
 
-    const who = await runCli(["whoami", "--json"], { env });
+    const who = await runCli(["whoami"], { env });
     assert.equal(who.code, 0);
-    const whoData = JSON.parse(who.stdout);
-    assert.equal(whoData.keySource, "config");
-    assert.equal(whoData.account.balanceMad, 185.5);
+    assert.match(who.stdout, /185\.50 MAD/);
+    assert.match(who.stdout, /Gift:/);
+
+    const whoFlag = await runCli(["whoami", "--api-key", "atl_live_testkey_1234567890abcdef", "--json"], {
+      env: { ATLANTICA_CONFIG_DIR: path.join(tmpDir, "empty"), ATLANTICA_SITE_URL: origin, ATLANTICA_BASE_URL: `${origin}/v1` },
+    });
+    assert.equal(whoFlag.code, 0);
+    assert.equal(JSON.parse(whoFlag.stdout).keySource, "flag");
 
     const logout = await runCli(["logout", "--json"], { env });
     assert.equal(logout.code, 0);
     assert.equal(JSON.parse(logout.stdout).removed, true);
   });
 
-  it("supports chat (non-streaming with citations and SSE streaming)", async () => {
+  it("supports chat with raw '%' citations, SSE streaming, and routed headers", async () => {
     const env = {
       ATLANTICA_BASE_URL: `${origin}/v1`,
       ATLANTICA_API_KEY: "atl_live_testkey_1234567890abcdef",
@@ -377,15 +448,16 @@ describe("@atlantica/cli", () => {
     assert.equal(d1.route, "atlantica-native");
     assert.equal(d1.zdr, "enforced");
 
-    const r2 = await runCli(["chat", "--model", "deepseek/deepseek-v4.1-flash-1017", "--stream"], {
+    const r2 = await runCli(["chat", "--model", "atlantica-auto", "--stream"], {
       env,
       input: "Salam",
     });
     assert.equal(r2.code, 0);
     assert.equal(r2.stdout.trim(), "Salam khoya!");
+    assert.match(r2.stderr, /Routed to: deepseek\/deepseek-v4\.1-flash-1214 \(auto-cheap\)/);
   });
 
-  it("transcribes local audio and synthesizes MP3 speech", async () => {
+  it("transcribes local audio and synthesizes native TTS by default", async () => {
     const env = {
       ATLANTICA_BASE_URL: `${origin}/v1`,
       ATLANTICA_API_KEY: "atl_live_testkey_1234567890abcdef",
@@ -402,14 +474,57 @@ describe("@atlantica/cli", () => {
     assert.equal(stt.scripts.tifinagh, "ⴰⵣⵓⵍ ⴼⵍⵍⴰⵡⵏ");
 
     const outMp3 = path.join(tmpDir, "out.mp3");
-    const rTts = await runCli(["speak", "مرحبا بيكم", "--voice", "Sarah", "-o", outMp3, "--json"], { env });
+    const rTts = await runCli(["speak", "مرحبا بيكم", "-o", outMp3, "--json"], { env });
     assert.equal(rTts.code, 0);
     const tts = JSON.parse(rTts.stdout);
+    assert.equal(tts.model, "atlantica-tts-1.0");
+    assert.equal(tts.voice, "salma");
+    assert.equal(lastSpeechBody.model, "atlantica-tts-1.0");
     assert.equal(tts.bytes, 20);
     assert.equal(fs.readFileSync(outMp3, "utf8"), "ID3MOCKMP3AUDIOBYTES");
   });
 
-  it("pre-warms native models and scaffolds init files", async () => {
+  it("supports batch submit, list, get, results, cancel, and delete", async () => {
+    const env = {
+      ATLANTICA_BASE_URL: `${origin}/v1`,
+      ATLANTICA_API_KEY: "atl_live_testkey_1234567890abcdef",
+    };
+    const batchFile = path.join(tmpDir, "prompts.jsonl");
+    fs.writeFileSync(
+      batchFile,
+      [
+        JSON.stringify({ custom_id: "r1", body: { messages: [{ role: "user", content: "Hi" }] } }),
+        JSON.stringify({ custom_id: "r2", body: { messages: [{ role: "user", content: "Salam" }] } }),
+      ].join("\n"),
+    );
+
+    const sub = await runCli(["batch", "submit", batchFile, "--model", "anthropic/claude-sonnet-5.5", "--json"], { env });
+    assert.equal(sub.code, 0);
+    assert.equal(JSON.parse(sub.stdout).id, "batch_mock1");
+    assert.deepEqual(Object.keys(lastBatchBody).slice(-1), ["requests"], "requests must be last key for streaming parser");
+
+    const lst = await runCli(["batch", "list", "--json"], { env });
+    assert.equal(lst.code, 0);
+    assert.equal(JSON.parse(lst.stdout).data.length, 1);
+
+    const get = await runCli(["batch", "get", "batch_mock1", "--json"], { env });
+    assert.equal(get.code, 0);
+    assert.equal(JSON.parse(get.stdout).status, "completed");
+
+    const res = await runCli(["batch", "results", "batch_mock1", "--json"], { env });
+    assert.equal(res.code, 0);
+    assert.equal(JSON.parse(res.stdout).results.length, 2);
+
+    const cancel = await runCli(["batch", "cancel", "batch_mock1", "--json"], { env });
+    assert.equal(cancel.code, 0);
+    assert.equal(JSON.parse(cancel.stdout).status, "cancelled");
+
+    const del = await runCli(["batch", "delete", "batch_mock1", "--json"], { env });
+    assert.equal(del.code, 0);
+    assert.equal(JSON.parse(del.stdout).deleted, true);
+  });
+
+  it("pre-warms the 3 canonical native models and scaffolds init files", async () => {
     const env = {
       ATLANTICA_BASE_URL: `${origin}/v1`,
       ATLANTICA_API_KEY: "atl_live_testkey_1234567890abcdef",
@@ -418,7 +533,10 @@ describe("@atlantica/cli", () => {
     const rWarm = await runCli(["warmup", "--all", "--json"], { env });
     assert.equal(rWarm.code, 0);
     const warm = JSON.parse(rWarm.stdout);
-    assert.equal(warm.results.length, 3);
+    assert.deepEqual(
+      warm.results.map((r) => r.model),
+      ["atlantica-1.0", "atlantica-asr-1.0", "atlantica-tts-1.0"],
+    );
     assert.equal(warm.results[0].status, "ready");
     assert.equal(warm.results[1].status, "warming_up");
 

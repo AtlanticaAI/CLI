@@ -41,7 +41,7 @@ export async function cmdChat(args, ctx) {
         "",
         "Examples:",
         '  atlantica chat "Chno kaygol lfasl 5 men dostour 2011?" --citations',
-        '  echo "Explain this in Darija" | atlantica chat --model deepseek/deepseek-v4.1-flash-1017 --stream',
+        '  echo "Explain this in Darija" | atlantica chat --model deepseek/deepseek-v4.1-flash-1214 --stream',
       ].join("\n") + "\n",
     );
     return;
@@ -115,6 +115,8 @@ export async function cmdChat(args, ctx) {
       usage: data?.usage ?? null,
       citations,
       route: meta.route,
+      routedModel: meta.routedModel,
+      routeMode: meta.routeMode,
       backend: meta.backend,
       zdr: meta.zdr,
       sovereignReview: meta.sovereignReview,
@@ -127,6 +129,12 @@ export async function cmdChat(args, ctx) {
     if (streamedAny && !reply.endsWith("\n")) process.stdout.write("\n");
   } else {
     process.stdout.write(reply + (reply.endsWith("\n") ? "" : "\n"));
+  }
+
+  if (meta.routedModel && meta.routedModel !== values.model) {
+    process.stderr.write(
+      ctx.style.dim(`Routed to: ${meta.routedModel}${meta.routeMode ? ` (${meta.routeMode})` : ""}\n`),
+    );
   }
 
   if (values.citations && citations.length > 0) {

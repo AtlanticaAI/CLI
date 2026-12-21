@@ -9,6 +9,8 @@ export interface AtlanticaRuntime {
 
 export interface AtlanticaHeaders {
   route: string | null;
+  routedModel: string | null;
+  routeMode: string | null;
   backend: string | null;
   zdr: string | null;
   sovereignReview: string | null;
@@ -32,6 +34,19 @@ export interface CostEstimateResult {
   estimatedMad: number;
   currency: "MAD";
   breakdown: Record<string, unknown>;
+}
+
+export interface BatchRequestItem {
+  custom_id: string;
+  body: Record<string, unknown>;
+}
+
+export interface CreateBatchOptions {
+  model: string;
+  requests: BatchRequestItem[];
+  endpoint?: string;
+  completionWindow?: string;
+  metadata?: Record<string, unknown>;
 }
 
 export declare const CLI_VERSION: string;
@@ -62,6 +77,7 @@ export declare function transcribeAudioFile(
   filePath: string,
   options?: {
     model?: string;
+    language?: string;
     script?: string;
     dialect?: string;
     diarize?: boolean;
@@ -76,8 +92,21 @@ export declare function synthesizeSpeech(
     voice?: string;
     speed?: number;
     instructions?: string;
+    responseFormat?: string;
   },
 ): Promise<{ audio: Uint8Array; contentType: string; meta: AtlanticaHeaders }>;
+export declare function createBatch(runtime: AtlanticaRuntime, options: CreateBatchOptions): Promise<Record<string, unknown>>;
+export declare function listBatches(
+  runtime: AtlanticaRuntime,
+  options?: { limit?: number; status?: string },
+): Promise<Record<string, unknown>>;
+export declare function getBatch(runtime: AtlanticaRuntime, batchId: string): Promise<Record<string, unknown>>;
+export declare function getBatchResults(
+  runtime: AtlanticaRuntime,
+  batchId: string,
+): Promise<{ raw: string; items: unknown; contentType: string }>;
+export declare function cancelBatch(runtime: AtlanticaRuntime, batchId: string): Promise<Record<string, unknown>>;
+export declare function deleteBatch(runtime: AtlanticaRuntime, batchId: string): Promise<Record<string, unknown>>;
 export declare function estimateModelCost(
   spec: Record<string, unknown>,
   input?: CostEstimateInput,
