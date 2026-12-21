@@ -1,15 +1,15 @@
 {
   "name": "@atlantica/cli",
-  "version": "0.1.0",
-  "description": "Official zero-dependency CLI for Atlantica AI: Moroccan Darija & Tamazight chat, audio transcription, voice synthesis, Model Router, MAD cost estimation, and deterministic Tifinagh conversion.",
+  "version": "0.2.0",
+  "description": "Official zero-dependency CLI for Atlantica AI: Moroccan Darija & Tamazight chat, audio transcription, voice synthesis, Model Router, async Batch API, MAD cost estimation, and deterministic Tifinagh conversion.",
   "type": "module",
   "bin": {
     "atlantica": "./bin/atlantica.mjs"
   },
   "exports": {
-    ".": "./src/cli.mjs",
-    "./client": "./src/client.mjs",
-    "./tifinagh": "./src/tifinagh.mjs"
+    ".": { "types": "./src/cli.d.ts", "default": "./src/cli.mjs" },
+    "./client": { "types": "./src/client.d.ts", "default": "./src/client.mjs" },
+    "./tifinagh": { "types": "./src/tifinagh.d.ts", "default": "./src/tifinagh.mjs" }
   },
   "files": [
     "bin/",

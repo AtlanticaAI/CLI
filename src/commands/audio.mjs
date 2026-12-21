@@ -8,7 +8,8 @@ export async function cmdTranscribe(args, ctx) {
   const { values, positionals } = parseArgs({
     args,
     options: {
-      model: { type: "string", short: "m", default: "atlantica-asrd-1.0" },
+      model: { type: "string", short: "m", default: "atlantica-asr-1.0" },
+      language: { type: "string", short: "l" },
       script: { type: "string" },
       dialect: { type: "string" },
       diarize: { type: "boolean", default: false },
@@ -18,7 +19,7 @@ export async function cmdTranscribe(args, ctx) {
     allowPositionals: true,
   });
 
-  if (values.help || positionals.length === 0) {
+  if (values.help) {
     process.stdout.write(
       [
         "Usage: atlantica transcribe <audio-file> [options]",
@@ -26,20 +27,25 @@ export async function cmdTranscribe(args, ctx) {
         "Transcribe a local audio file (up to 25 MB: wav, mp3, ogg, m4a, webm, flac).",
         "",
         "Options:",
-        "  -m, --model <id>            STT model (default: atlantica-asrd-1.0)",
-        "                              Also: atlantica-asrt-1.0, scribe_v3, or OpenRouter STT IDs",
-        "      --script <script>       ASRT output script: latin, tifinagh, arabic",
-        "      --dialect <code|auto>   ASRT dialect hint: auto, shi, rif, tzm, zgh",
+        "  -m, --model <id>            STT model (default: atlantica-asr-1.0)",
+        "                              Also: atlantica-asrd-1.0, atlantica-asrt-1.0, scribe_v3",
+        "  -l, --language <code>       Optional language hint (e.g. ary, ar, fr, zgh)",
+        "      --script <script>       Tamazight output script: latin, tifinagh, arabic",
+        "      --dialect <code|auto>   Tamazight dialect hint: auto, shi, rif, tzm, zgh",
         "      --diarize               Label speakers (Scribe v3)",
-        "  -f, --format <fmt>          json (default), verbose_json (3 scripts for ASRT), text",
+        "  -f, --format <fmt>          json (default), verbose_json (3 scripts for Tamazight), text",
         "      --json                  Output structured JSON",
         "",
         "Examples:",
         "  atlantica transcribe voice-note.m4a",
-        "  atlantica transcribe tamazight.wav --model atlantica-asrt-1.0 --format verbose_json",
+        "  atlantica transcribe tamazight.wav --language zgh --format verbose_json",
       ].join("\n") + "\n",
     );
     return;
+  }
+
+  if (positionals.length === 0) {
+    throw new CliError("Missing audio file path. Usage: atlantica transcribe <audio-file> [options]", { code: 2 });
   }
 
   if (values.script && !["latin", "tifinagh", "arabic"].includes(values.script)) {
@@ -55,6 +61,7 @@ export async function cmdTranscribe(args, ctx) {
   const filePath = positionals[0];
   const { data, meta } = await transcribeAudioFile(ctx.runtime, filePath, {
     model: values.model,
+    language: values.language,
     script: values.script,
     dialect: values.dialect,
     diarize: values.diarize,
@@ -88,9 +95,10 @@ export async function cmdSpeak(args, ctx) {
   const { values, positionals } = parseArgs({
     args,
     options: {
-      model: { type: "string", short: "m", default: "eleven_v4" },
-      voice: { type: "string", short: "V", default: "Sarah" },
+      model: { type: "string", short: "m", default: "atlantica-tts-1.0" },
+      voice: { type: "string", short: "V" },
       output: { type: "string", short: "o", default: "speech.mp3" },
+      "response-format": { type: "string" },
       speed: { type: "string" },
       instructions: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
@@ -103,19 +111,21 @@ export async function cmdSpeak(args, ctx) {
       [
         "Usage: atlantica speak [text] [options]",
         "",
-        "Synthesize speech (MP3) from Darija, Arabic, or French text (positional or stdin).",
+        "Synthesize speech from Darija, Arabic, or French text (positional or stdin).",
+        "Defaults to native Atlantica TTS (atlantica-tts-1.0, 15 MAD / 100K chars, ZDR).",
         "",
         "Options:",
-        "  -m, --model <id>            TTS model (default: eleven_v4; also eleven_v4_turbo, OpenRouter TTS)",
-        "  -V, --voice <name|id>       Voice name or ID (default: Sarah; also Adam, Rachel, Antoni, Josh, Elli)",
-        "  -o, --output <path|->       Output MP3 path (default: speech.mp3; use '-' for stdout)",
-        "      --speed <n>             Optional playback speed (OpenRouter TTS)",
-        "      --instructions <text>   Optional delivery instructions (OpenRouter TTS)",
+        "  -m, --model <id>            TTS model (default: atlantica-tts-1.0; also eleven_v4, eleven_v4_turbo)",
+        "  -V, --voice <name|id>       Voice name or ID (default: salma for native TTS, Sarah for ElevenLabs)",
+        "  -o, --output <path|->       Output audio path (default: speech.mp3; use '-' for stdout)",
+        "      --response-format <fmt> Optional output format: mp3, wav, pcm",
+        "      --speed <n>             Optional playback speed",
+        "      --instructions <text>   Optional delivery instructions",
         "      --json                  Write file and output metadata as JSON",
         "",
         "Examples:",
         '  atlantica speak "مرحبا بيكم في أتلانتيكا" -o welcome.mp3',
-        '  echo "Salam, labas?" | atlantica speak --voice Adam -o greeting.mp3',
+        '  echo "Salam, labas?" | atlantica speak --model eleven_v4 --voice Adam -o greeting.mp3',
       ].join("\n") + "\n",
     );
     return;
@@ -137,12 +147,20 @@ export async function cmdSpeak(args, ctx) {
     }
   }
 
+  const responseFormat = values["response-format"];
+  if (responseFormat && !["mp3", "wav", "pcm"].includes(responseFormat)) {
+    throw new CliError("Invalid --response-format (expected mp3, wav, or pcm).", { code: 2 });
+  }
+
+  const voice = values.voice || (values.model.startsWith("eleven_") ? "Sarah" : "salma");
+
   const { audio, contentType, meta } = await synthesizeSpeech(ctx.runtime, {
     input,
     model: values.model,
-    voice: values.voice,
+    voice,
     speed,
     instructions: values.instructions,
+    responseFormat,
   });
 
   if (values.output === "-") {
@@ -162,7 +180,7 @@ export async function cmdSpeak(args, ctx) {
     bytes: audio.length,
     contentType,
     model: values.model,
-    voice: values.voice,
+    voice,
     characters: input.length,
     route: meta.route,
     zdr: meta.zdr,
@@ -175,6 +193,6 @@ export async function cmdSpeak(args, ctx) {
 
   const { green, bold, dim } = ctx.style;
   process.stdout.write(
-    `${green("Saved")} ${bold(values.output)} ${dim(`(${audio.length} bytes, ${values.model}, voice=${values.voice})`)}\n`,
+    `${green("Saved")} ${bold(values.output)} ${dim(`(${audio.length} bytes, ${values.model}, voice=${voice})`)}\n`,
   );
 }

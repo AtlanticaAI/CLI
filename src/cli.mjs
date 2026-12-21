@@ -9,6 +9,7 @@ import { cmdChat } from "./commands/chat.mjs";
 import { cmdSpeak, cmdTranscribe } from "./commands/audio.mjs";
 import { cmdTifinagh } from "./commands/tifinagh.mjs";
 import { cmdWarmup } from "./commands/warmup.mjs";
+import { cmdBatch } from "./commands/batches.mjs";
 import { cmdInit } from "./commands/init.mjs";
 
 const COMMANDS = {
@@ -19,6 +20,7 @@ const COMMANDS = {
   models: cmdModels,
   estimate: cmdEstimate,
   chat: cmdChat,
+  batch: cmdBatch,
   transcribe: cmdTranscribe,
   speak: cmdSpeak,
   tifinagh: cmdTifinagh,
@@ -37,12 +39,13 @@ function printMainHelp() {
       "  login                       Save your Atlantica API key locally (~/.config/atlantica/config.json)",
       "  logout                      Remove saved local API key",
       "  whoami                      Show active account, MAD credit balance, and key source",
-      "  health                      Check api.atlantica.ma health, ASR, Router, and ZDR status",
-      "  models                      List Atlantica & OpenRouter ZDR models with live MAD prices",
+      "  health                      Check api.atlantica.ma health, ASR, TTS, Router, and Batch status",
+      "  models                      List Atlantica & Router models with live MAD prices",
       "  estimate <model>            Estimate MAD cost for chat tokens, STT seconds, or TTS chars",
       "  chat [prompt]               Chat with Atlantica 1.0 or any Router model (supports --stream, --citations)",
-      "  transcribe <file>           Transcribe local audio up to 25 MB (Darija, Tamazight, Scribe v3)",
-      "  speak [text]                Synthesize speech MP3 with ElevenLabs or OpenRouter TTS",
+      "  batch <subcommand>          Submit and manage async batch jobs (50% off sync pricing)",
+      "  transcribe <file>           Transcribe local audio up to 25 MB (atlantica-asr-1.0, Scribe v3)",
+      "  speak [text]                Synthesize speech (default: native atlantica-tts-1.0, or ElevenLabs)",
       "  tifinagh [text]             Offline deterministic Tamazight script converter (Tifinagh/Latin/Arabic)",
       "  warmup [model]              Pre-warm a native Atlantica model container",
       "  init                        Scaffold OpenAI-SDK starter files for Atlantica API",
@@ -86,10 +89,12 @@ function extractGlobalFlags(rawArgs) {
       globals.siteUrl = rawArgs[++i];
     } else if (arg.startsWith("--site-url=")) {
       globals.siteUrl = arg.slice("--site-url=".length);
-    } else if (!commandSeen && (arg === "--api-key" || arg === "-k") && i + 1 < rawArgs.length) {
+    } else if (arg === "--api-key" && i + 1 < rawArgs.length) {
       globals.apiKey = rawArgs[++i];
-    } else if (!commandSeen && arg.startsWith("--api-key=")) {
+    } else if (arg.startsWith("--api-key=")) {
       globals.apiKey = arg.slice("--api-key=".length);
+    } else if (!commandSeen && arg === "-k" && i + 1 < rawArgs.length) {
+      globals.apiKey = rawArgs[++i];
     } else if (!commandSeen && (arg === "-v" || arg === "--version")) {
       globals.version = true;
     } else if (!commandSeen && (arg === "-h" || arg === "--help")) {

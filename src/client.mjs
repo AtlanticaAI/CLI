@@ -1,12 +1,8 @@
 // @ts-self-types="./client.d.ts"
 import fs from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
 
-const require = createRequire(import.meta.url);
-const pkg = require("../package.json");
-
-export const CLI_VERSION = pkg.version;
+export const CLI_VERSION = "0.2.0";
 export const USER_AGENT = `atlantica-cli/${CLI_VERSION}`;
 export const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
@@ -28,6 +24,34 @@ export function requireApiKey(runtime) {
     );
   }
   return runtime.apiKey;
+}
+
+const RETRY_DELAYS_MS = [300, 800];
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function parseRetryAfterMs(headerVal, fallbackMs) {
+  if (!headerVal) return fallbackMs;
+  const secs = Number(headerVal);
+  if (Number.isFinite(secs) && secs >= 0) return Math.min(5000, Math.round(secs * 1000));
+  const dateMs = Date.parse(headerVal);
+  if (Number.isFinite(dateMs)) return Math.min(5000, Math.max(0, dateMs - Date.now()));
+  return fallbackMs;
+}
+
+async function fetchWithRetry(url, init = {}, { maxRetries = 2 } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, init);
+    if ((res.status === 429 || res.status === 503) && attempt < maxRetries) {
+      await res.body?.cancel().catch(() => {});
+      const delayMs = parseRetryAfterMs(res.headers.get("retry-after"), RETRY_DELAYS_MS[attempt] ?? 800);
+      await sleep(delayMs);
+      continue;
+    }
+    return res;
+  }
 }
 
 async function parseErrorResponse(res) {
@@ -64,7 +88,7 @@ async function parseErrorResponse(res) {
 }
 
 export async function fetchHealth(runtime) {
-  const res = await fetch(`${runtime.apiOrigin}/health`, {
+  const res = await fetchWithRetry(`${runtime.apiOrigin}/health`, {
     headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
     signal: AbortSignal.timeout(15_000),
   });
@@ -73,7 +97,7 @@ export async function fetchHealth(runtime) {
 }
 
 export async function fetchCatalog(runtime) {
-  const res = await fetch(`${runtime.siteUrl}/api/catalog`, {
+  const res = await fetchWithRetry(`${runtime.siteUrl}/api/catalog`, {
     headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
     signal: AbortSignal.timeout(15_000),
   });
@@ -84,7 +108,7 @@ export async function fetchCatalog(runtime) {
 export async function fetchOpenAiModels(runtime) {
   const headers = { "User-Agent": USER_AGENT, Accept: "application/json" };
   if (runtime.apiKey) headers.Authorization = `Bearer ${runtime.apiKey}`;
-  const res = await fetch(`${runtime.baseUrl}/models`, {
+  const res = await fetchWithRetry(`${runtime.baseUrl}/models`, {
     headers,
     signal: AbortSignal.timeout(15_000),
   });
@@ -94,7 +118,7 @@ export async function fetchOpenAiModels(runtime) {
 
 export async function fetchAccountViaMcp(runtime) {
   const key = requireApiKey(runtime);
-  const res = await fetch(`${runtime.siteUrl}/mcp`, {
+  const res = await fetchWithRetry(`${runtime.siteUrl}/mcp`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
@@ -124,7 +148,7 @@ export async function fetchAccountViaMcp(runtime) {
 
 export async function warmupModel(runtime, model) {
   const key = requireApiKey(runtime);
-  const res = await fetch(`${runtime.baseUrl}/warmup?model=${encodeURIComponent(model)}`, {
+  const res = await fetchWithRetry(`${runtime.baseUrl}/warmup?model=${encodeURIComponent(model)}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
@@ -144,14 +168,22 @@ export function extractAtlanticaHeaders(headers) {
   let citationsHeader = null;
   const rawCitations = headers.get("x-atlantica-citations");
   if (rawCitations) {
+    let decoded = rawCitations;
     try {
-      citationsHeader = JSON.parse(decodeURIComponent(rawCitations));
+      decoded = decodeURIComponent(rawCitations);
+    } catch {
+      // Raw header may contain unescaped '%' characters; try JSON.parse directly.
+    }
+    try {
+      citationsHeader = JSON.parse(decoded);
     } catch {
       citationsHeader = rawCitations;
     }
   }
   return {
     route: headers.get("x-atlantica-route") || null,
+    routedModel: headers.get("x-atlantica-routed-model") || null,
+    routeMode: headers.get("x-atlantica-route-mode") || null,
     backend: headers.get("x-atlantica-backend") || null,
     zdr: headers.get("x-atlantica-zdr") || null,
     sovereignReview: headers.get("x-atlantica-sovereign-review") || null,
@@ -164,7 +196,7 @@ export function extractAtlanticaHeaders(headers) {
 
 export async function createChatCompletion(runtime, payload, { onDelta = null } = {}) {
   const key = requireApiKey(runtime);
-  const res = await fetch(`${runtime.baseUrl}/chat/completions`, {
+  const res = await fetchWithRetry(`${runtime.baseUrl}/chat/completions`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
@@ -250,7 +282,7 @@ const MIME_BY_EXT = {
 export async function transcribeAudioFile(
   runtime,
   filePath,
-  { model = "atlantica-asrd-1.0", script, dialect, diarize, responseFormat = "json" } = {},
+  { model = "atlantica-asr-1.0", language, script, dialect, diarize, responseFormat = "json" } = {},
 ) {
   const key = requireApiKey(runtime);
   const resolved = path.resolve(filePath);
@@ -275,12 +307,13 @@ export async function transcribeAudioFile(
   const form = new FormData();
   form.append("file", new Blob([bytes], { type: mime }), path.basename(resolved));
   form.append("model", model);
+  if (language) form.append("language", language);
   if (script) form.append("script", script);
   if (dialect) form.append("dialect", dialect);
   if (diarize) form.append("diarize", "true");
   if (responseFormat) form.append("response_format", responseFormat);
 
-  const res = await fetch(`${runtime.baseUrl}/audio/transcriptions`, {
+  const res = await fetchWithRetry(`${runtime.baseUrl}/audio/transcriptions`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
@@ -302,14 +335,15 @@ export async function transcribeAudioFile(
 
 export async function synthesizeSpeech(
   runtime,
-  { input, model = "eleven_v4", voice = "Sarah", speed, instructions } = {},
+  { input, model = "atlantica-tts-1.0", voice = "salma", speed, instructions, responseFormat } = {},
 ) {
   const key = requireApiKey(runtime);
   const payload = { model, voice, input };
   if (speed !== undefined) payload.speed = speed;
   if (instructions) payload.instructions = instructions;
+  if (responseFormat) payload.response_format = responseFormat;
 
-  const res = await fetch(`${runtime.baseUrl}/audio/speech`, {
+  const res = await fetchWithRetry(`${runtime.baseUrl}/audio/speech`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
@@ -325,6 +359,128 @@ export async function synthesizeSpeech(
   const contentType = res.headers.get("content-type") || "audio/mpeg";
   const audio = Buffer.from(await res.arrayBuffer());
   return { audio, contentType, meta };
+}
+
+export async function createBatch(
+  runtime,
+  { model, requests, endpoint = "/v1/chat/completions", completionWindow, metadata } = {},
+) {
+  const key = requireApiKey(runtime);
+  const payload = { endpoint, model };
+  if (completionWindow) payload.completion_window = completionWindow;
+  if (metadata) payload.metadata = metadata;
+  // Keep metadata fields before `requests` (OpenRouter streams JSON payloads)
+  payload.requests = requests;
+
+  const res = await fetchWithRetry(`${runtime.baseUrl}/batches`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "User-Agent": USER_AGENT,
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
+  return res.json();
+}
+
+export async function listBatches(runtime, { limit, status } = {}) {
+  const key = requireApiKey(runtime);
+  const params = new URLSearchParams();
+  if (limit !== undefined) params.set("limit", String(limit));
+  if (status) params.set("status", status);
+  const qs = params.toString() ? `?${params}` : "";
+  const res = await fetchWithRetry(`${runtime.baseUrl}/batches${qs}`, {
+    headers: {
+      Authorization: `Bearer ${key}`,
+      Accept: "application/json",
+      "User-Agent": USER_AGENT,
+    },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
+  return res.json();
+}
+
+export async function getBatch(runtime, batchId) {
+  const key = requireApiKey(runtime);
+  const res = await fetchWithRetry(`${runtime.baseUrl}/batches/${encodeURIComponent(batchId)}`, {
+    headers: {
+      Authorization: `Bearer ${key}`,
+      Accept: "application/json",
+      "User-Agent": USER_AGENT,
+    },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
+  return res.json();
+}
+
+export async function getBatchResults(runtime, batchId) {
+  const key = requireApiKey(runtime);
+  const res = await fetchWithRetry(`${runtime.baseUrl}/batches/${encodeURIComponent(batchId)}/results`, {
+    headers: {
+      Authorization: `Bearer ${key}`,
+      Accept: "application/x-ndjson, application/json, text/plain",
+      "User-Agent": USER_AGENT,
+    },
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
+  const raw = await res.text();
+  const contentType = res.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    try {
+      return { raw, items: JSON.parse(raw), contentType };
+    } catch {
+      // Fall through to JSONL parsing
+    }
+  }
+  const items = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        return line;
+      }
+    });
+  return { raw, items, contentType };
+}
+
+export async function cancelBatch(runtime, batchId) {
+  const key = requireApiKey(runtime);
+  const res = await fetchWithRetry(`${runtime.baseUrl}/batches/${encodeURIComponent(batchId)}/cancel`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      Accept: "application/json",
+      "User-Agent": USER_AGENT,
+    },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
+  return res.json();
+}
+
+export async function deleteBatch(runtime, batchId) {
+  const key = requireApiKey(runtime);
+  const res = await fetchWithRetry(`${runtime.baseUrl}/batches/${encodeURIComponent(batchId)}`, {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      Accept: "application/json",
+      "User-Agent": USER_AGENT,
+    },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
+  return res.json();
 }
 
 export function estimateModelCost(spec, { inputTokens = 0, outputTokens = 0, audioSeconds = 0, characters = 0 } = {}) {
@@ -354,11 +510,12 @@ export function estimateModelCost(spec, { inputTokens = 0, outputTokens = 0, aud
       madPer100Min: spec.price.unit,
     };
   } else if (spec.price?.basis === "chars") {
-    estimatedMad = (characters / 1000) * Number(spec.price.unit || 0);
+    // Catalogue stores TTS prices as MAD per 100,000 characters
+    estimatedMad = (characters / 100_000) * Number(spec.price.unit || 0);
     breakdown = {
       basis: "chars",
       characters,
-      madPer1KChars: spec.price.unit,
+      madPer100KChars: spec.price.unit,
     };
   }
 
