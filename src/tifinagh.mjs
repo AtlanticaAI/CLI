@@ -13,7 +13,7 @@ export const LATIN_TO_TIFINAGH = Object.freeze({
   ṣ: "ⵚ", t: "ⵜ", ṭ: "ⵟ", u: "ⵓ", v: "ⵠ", w: "ⵡ",
   x: "ⵅ", y: "ⵢ", z: "ⵣ", ẓ: "ⵥ", ɛ: "ⵄ", ʕ: "ⵄ",
   ɣ: "ⵖ", ʷ: "ⵯ", ṯ: "ⵜ", ḏ: "ⴷ", č: "ⵛ", š: "ⵛ",
-  ž: "ⵣ",
+  ž: "ⵊ",
 });
 
 export const TIFINAGH_TO_LATIN = Object.freeze({
@@ -53,7 +53,13 @@ export const LATIN_TO_ARABIC = Object.freeze({
   r: "ر", ṛ: "ر", s: "س", ṣ: "ص", t: "ت", ṭ: "ط",
   ṯ: "ت", u: "و", v: "ڤ", w: "و", x: "خ", y: "ي",
   z: "ز", ẓ: "ز", ž: "ج", ɛ: "ع", ʕ: "ع", ɣ: "غ",
-  ʷ: "و", 3: "ع", 7: "ح", 9: "ق",
+  ʷ: "و",
+});
+
+export const ARABIZI_TO_ARABIC = Object.freeze({
+  3: "ع",
+  7: "ح",
+  9: "ق",
 });
 
 export const ARABIC_TO_LATIN = Object.freeze({
@@ -67,7 +73,7 @@ export const ARABIC_TO_LATIN = Object.freeze({
 });
 
 const VARIANT_FOLD = Object.freeze({
-  ġ: "ɣ", Ġ: "ɣ", ḫ: "x", Ḫ: "x", ε: "ɛ", Ε: "ɛ",
+  Ɣ: "ɣ", ġ: "ɣ", Ġ: "ɣ", ḫ: "x", Ḫ: "x", ε: "ɛ", Ε: "ɛ",
   š: "c", Š: "c", ž: "j", Ž: "j", "‐": "-", "‑": "-", "ꞌ": "'", "’": "'",
 });
 
@@ -75,15 +81,44 @@ export const PUNCTUATION = new Set(
   " .,!?;:()[]{}«»\"'’‘“”…-–—/\\|@#%&*+=_~`^$،؛؟۔\n\t0123456789".split(""),
 );
 
+const EDGE_PUNCTUATION = new Set(
+  [...PUNCTUATION].filter((ch) => ch < "0" || ch > "9"),
+);
+
 const TIFINAGH_RE = /[\u2D30-\u2D7F]/;
 const ARABIC_RE = /[\u0600-\u06FF]/;
-const LATIN_OR_ARABIC_RE = /[A-Za-z\u0600-\u06FF]/;
-const LATIN_RE = /[A-Za-z]/;
+const LETTER_RE = /\p{L}/u;
+const LATIN_LETTER_RE = /[\p{Script=Latin}εΕ]/u;
 const ARABIC_DIACRITICS_RE = /[\u064B-\u065F\u0670\u0640]/g;
-const TIFINAGH_RUN_RE = /[ⴰ-⵿]+(?:\s+[ⴰ-⵿]+)*/g;
+const IRCAM_TIFINAGH_CHARS = Object.keys(TIFINAGH_TO_LATIN).join("");
+const TIFINAGH_RUN_RE = new RegExp(
+  `[${IRCAM_TIFINAGH_CHARS}]+(?:\\s+[${IRCAM_TIFINAGH_CHARS}]+)*`,
+  "g",
+);
 
 const foldVariants = (text) =>
   [...text].map((ch) => VARIANT_FOLD[ch] ?? ch).join("");
+
+const isLatinLetter = (ch) => LETTER_RE.test(ch) && LATIN_LETTER_RE.test(ch);
+
+const hasLatinLetter = (text) => [...text].some(isLatinLetter);
+
+function splitEdgePunctuation(word) {
+  const chars = [...word];
+  let start = 0;
+  let end = chars.length;
+  while (start < end && EDGE_PUNCTUATION.has(chars[start])) {
+    start += 1;
+  }
+  while (end > start && EDGE_PUNCTUATION.has(chars[end - 1])) {
+    end -= 1;
+  }
+  return [
+    chars.slice(0, start).join(""),
+    chars.slice(start, end).join(""),
+    chars.slice(end).join(""),
+  ];
+}
 
 export function isTifinagh(text) {
   return TIFINAGH_RE.test(text);
@@ -93,6 +128,30 @@ export function detectScript(text) {
   if (TIFINAGH_RE.test(text)) return "tifinagh";
   if (ARABIC_RE.test(text)) return "arabic";
   return "latin";
+}
+
+export function scriptRatios(text) {
+  const chars = [...text.normalize("NFC")];
+  let total = 0;
+  let tifinagh = 0;
+  let latin = 0;
+  let arabic = 0;
+  for (const ch of chars) {
+    const isTif = TIFINAGH_RE.test(ch);
+    const isArab = ARABIC_RE.test(ch);
+    if (LETTER_RE.test(ch) || isTif || isArab) {
+      total += 1;
+    }
+    if (isTif) tifinagh += 1;
+    if (isLatinLetter(ch)) latin += 1;
+    if (isArab) arabic += 1;
+  }
+  const denom = Math.max(1, total);
+  return {
+    tifinagh: tifinagh / denom,
+    latin: latin / denom,
+    arabic: arabic / denom,
+  };
 }
 
 export function tifinaghToLatinStrict(text, { useGh = false } = {}) {
@@ -136,23 +195,39 @@ export function latinToTifinaghStrict(text, { dropSchwa = true } = {}) {
   return out.join("");
 }
 
+export function canonicalLatin(text, { dropSchwa = true } = {}) {
+  let normalized = foldVariants(text.normalize("NFC")).toLowerCase();
+  if (dropSchwa) {
+    normalized = normalized.replace(/e/g, "");
+  }
+  return normalized
+    .replace(/o/g, "u")
+    .replace(/[čš]/g, "c")
+    .replace(/ž/g, "j")
+    .replace(/ʕ/g, "ɛ")
+    .replace(/ğ/g, "ǧ")
+    .replace(/ṯ/g, "t")
+    .replace(/ḏ/g, "d")
+    .replace(/ɣ/g, "gh");
+}
+
 export function arabicToLatin(text) {
   const cleaned = text.normalize("NFC").replace(ARABIC_DIACRITICS_RE, "");
   return [...cleaned].map((ch) => ARABIC_TO_LATIN[ch] ?? ch).join("");
 }
 
 export function toLatin(text) {
-  const normalized = text.normalize("NFC").trim();
+  let normalized = text.normalize("NFC").trim();
   if (!normalized) return "";
   if (isTifinagh(normalized)) {
     const strict = tifinaghToLatinStrict(normalized, { useGh: true });
     if (strict !== null) return strict;
-    return [...normalized]
+    normalized = [...normalized]
       .map((ch) => (ch in TIFINAGH_TO_LATIN ? (ch === "ⵖ" ? "gh" : TIFINAGH_TO_LATIN[ch]) : ch))
       .join("");
   }
   if (ARABIC_RE.test(normalized)) {
-    return arabicToLatin(normalized);
+    normalized = arabicToLatin(normalized);
   }
   return foldVariants(normalized).replace(/ɣ/g, "gh");
 }
@@ -160,7 +235,7 @@ export function toLatin(text) {
 export function toTifinagh(text, { dropSchwa = true } = {}) {
   const normalized = text.normalize("NFC").trim();
   if (!normalized) return "";
-  if (isTifinagh(normalized) && !LATIN_OR_ARABIC_RE.test(normalized)) {
+  if (isTifinagh(normalized) && !ARABIC_RE.test(normalized) && !hasLatinLetter(normalized)) {
     return normalized;
   }
   const latin = toLatin(normalized);
@@ -187,9 +262,12 @@ export function toTifinagh(text, { dropSchwa = true } = {}) {
   return out.join("");
 }
 
-function latinWordToArabic(word) {
-  const chars = [...word.normalize("NFC").toLowerCase()];
-  if (!chars.length) return "";
+function latinWordToArabic(word, { arabizi = false } = {}) {
+  const normalized = word.normalize("NFC");
+  if (!normalized) return "";
+  const [prefix, core, suffix] = splitEdgePunctuation(normalized);
+  if (!core) return normalized;
+  const chars = [...core.toLowerCase()];
   const out = [];
   for (let i = 0; i < chars.length; ) {
     const pair = i + 1 < chars.length ? chars[i] + chars[i + 1] : "";
@@ -210,11 +288,21 @@ function latinWordToArabic(word) {
       continue;
     }
     if (i === 0 && ch === "a") {
-      out.push(chars.length > 1 && chars[1] !== "a" ? "أ" : "آ");
-      i += 1;
+      if (chars.length > 1 && chars[1] === "a") {
+        out.push("آ");
+        i += 2;
+      } else {
+        out.push("أ");
+        i += 1;
+      }
       continue;
     }
-    const mapped = ch in LATIN_TO_ARABIC ? LATIN_TO_ARABIC[ch] : ch;
+    const mapped =
+      arabizi && ch in ARABIZI_TO_ARABIC
+        ? ARABIZI_TO_ARABIC[ch]
+        : ch in LATIN_TO_ARABIC
+          ? LATIN_TO_ARABIC[ch]
+          : ch;
     if (
       mapped &&
       out.length &&
@@ -230,19 +318,19 @@ function latinWordToArabic(word) {
     out.push(mapped);
     i += 1;
   }
-  return out.join("");
+  return prefix + out.join("") + suffix;
 }
 
-export function toArabic(text) {
+export function toArabic(text, { arabizi = false } = {}) {
   const normalized = text.normalize("NFC").trim();
   if (!normalized) return "";
-  if (ARABIC_RE.test(normalized) && !isTifinagh(normalized) && !LATIN_RE.test(normalized)) {
+  if (ARABIC_RE.test(normalized) && !isTifinagh(normalized) && !hasLatinLetter(normalized)) {
     return normalized;
   }
   const latin = toLatin(normalized);
   return latin
     .split(/(\s+)/)
-    .map((part) => (!part || /^\s+$/.test(part) ? part : latinWordToArabic(part)))
+    .map((part) => (!part || /^\s+$/.test(part) ? part : latinWordToArabic(part, { arabizi })))
     .join("");
 }
 
@@ -250,7 +338,7 @@ export function convert(text, script = "tifinagh", options = {}) {
   const target = String(script || "tifinagh").trim().toLowerCase();
   if (target === "tifinagh") return toTifinagh(text, options);
   if (target === "latin") return toLatin(text);
-  if (target === "arabic") return toArabic(text);
+  if (target === "arabic") return toArabic(text, options);
   throw new RangeError(`Unsupported Tamazight script: ${script} (expected tifinagh|latin|arabic)`);
 }
 
@@ -258,7 +346,7 @@ export function allScripts(text, options = {}) {
   return {
     latin: toLatin(text),
     tifinagh: toTifinagh(text, options),
-    arabic: toArabic(text),
+    arabic: toArabic(text, options),
   };
 }
 

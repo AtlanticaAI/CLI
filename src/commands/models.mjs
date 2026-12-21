@@ -6,7 +6,7 @@ function formatPriceCell(price) {
   if (!price) return "-";
   if (price.basis === "tokens") return `${price.in} / ${price.out} MAD per 1M`;
   if (price.basis === "minutes") return `${price.unit} MAD / 100 min`;
-  if (price.basis === "chars") return `${price.unit} MAD / 1K chars`;
+  if (price.basis === "chars") return `${price.unit} MAD / 100K chars`;
   return "-";
 }
 
@@ -133,7 +133,7 @@ export async function cmdEstimate(args, ctx) {
     allowPositionals: true,
   });
 
-  if (values.help || positionals.length === 0) {
+  if (values.help) {
     process.stdout.write(
       [
         "Usage: atlantica estimate <model> [options]",
@@ -149,11 +149,15 @@ export async function cmdEstimate(args, ctx) {
         "",
         "Examples:",
         "  atlantica estimate atlantica-1.0 --in 100000 --out 50000",
-        "  atlantica estimate atlantica-asrd-1.0 --seconds 90",
-        "  atlantica estimate eleven_v4 --chars 1000",
+        "  atlantica estimate atlantica-asr-1.0 --seconds 90",
+        "  atlantica estimate atlantica-tts-1.0 --chars 1000",
       ].join("\n") + "\n",
     );
     return;
+  }
+
+  if (positionals.length === 0) {
+    throw new CliError("Missing model ID. Usage: atlantica estimate <model> [options]", { code: 2 });
   }
 
   const modelId = positionals[0].trim();
@@ -196,7 +200,7 @@ export async function cmdEstimate(args, ctx) {
     );
   } else if (est.breakdown.basis === "chars") {
     process.stdout.write(
-      dim(`Rates:      ${est.breakdown.madPer1KChars} MAD / 1K chars (${est.breakdown.characters} chars)\n`),
+      dim(`Rates:      ${est.breakdown.madPer100KChars} MAD / 100K chars (${est.breakdown.characters} chars)\n`),
     );
   }
 }

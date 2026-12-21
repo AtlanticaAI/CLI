@@ -2,7 +2,13 @@ import { parseArgs } from "node:util";
 import { CliError, warmupModel } from "../client.mjs";
 import { printJson } from "../format.mjs";
 
-const NATIVE_MODELS = ["atlantica-1.0", "atlantica-asrd-1.0", "atlantica-asrt-1.0"];
+const CANONICAL_MODELS = ["atlantica-1.0", "atlantica-asr-1.0", "atlantica-tts-1.0"];
+const NATIVE_MODELS = [
+  ...CANONICAL_MODELS,
+  "atlantica-asrd-1.0",
+  "atlantica-asrt-1.0",
+  "atlantica-ttsd-1.0",
+];
 
 export async function cmdWarmup(args, ctx) {
   const { values, positionals } = parseArgs({
@@ -24,7 +30,8 @@ export async function cmdWarmup(args, ctx) {
         "",
         "Examples:",
         "  atlantica warmup",
-        "  atlantica warmup atlantica-asrd-1.0",
+        "  atlantica warmup atlantica-asr-1.0",
+        "  atlantica warmup atlantica-tts-1.0",
         "  atlantica warmup --all",
       ].join("\n") + "\n",
     );
@@ -33,7 +40,7 @@ export async function cmdWarmup(args, ctx) {
 
   let targets;
   if (values.all) {
-    targets = NATIVE_MODELS;
+    targets = CANONICAL_MODELS;
   } else {
     const requested = (positionals[0] || "atlantica-1.0").trim();
     if (!NATIVE_MODELS.includes(requested)) {

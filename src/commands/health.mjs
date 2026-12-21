@@ -11,7 +11,7 @@ export async function cmdHealth(args, ctx) {
 
   if (values.help) {
     process.stdout.write(
-      "Usage: atlantica health [--json]\n\nCheck live status of api.atlantica.ma (native models, ASR, Router, ZDR).\n",
+      "Usage: atlantica health [--json]\n\nCheck live status of api.atlantica.ma (native models, ASR, TTS, Router, Batch, retention).\n",
     );
     return;
   }
@@ -28,7 +28,7 @@ export async function cmdHealth(args, ctx) {
   if (data.release) process.stdout.write(`Release:     ${bold(data.release)}\n`);
   if (data.models) {
     process.stdout.write(
-      `Native:      chat=${data.models.chat || "-"}, asrd=${data.models.asrd || "-"}, asrt=${data.models.asrt || "-"}\n`,
+      `Native:      chat=${data.models.chat || "-"}, asrd=${data.models.asrd || "-"}, asrt=${data.models.asrt || "-"}, ttsd=${data.models.ttsd || "-"}\n`,
     );
   }
   if (data.asr_configured) {
@@ -36,9 +36,24 @@ export async function cmdHealth(args, ctx) {
       `ASR Ready:   ASRD=${data.asr_configured.asrd ? green("yes") : red("no")}, ASRT=${data.asr_configured.asrt ? green("yes") : red("no")}\n`,
     );
   }
+  if (data.tts_configured) {
+    process.stdout.write(
+      `TTS Ready:   TTSD=${data.tts_configured.ttsd ? green("yes") : red("no")}\n`,
+    );
+  }
+  const feePct = Number(data.router_fee_pct || 0);
+  const feeSuffix = feePct > 0 ? ` (+${feePct}%)` : "";
   process.stdout.write(
-    `Router:      ${data.router_configured ? green("enabled") : red("disabled")}${data.router_fee_pct !== undefined ? ` (+${data.router_fee_pct}%)` : ""}\n`,
+    `Router:      ${data.router_configured ? green("enabled") : red("disabled")}${feeSuffix}\n`,
   );
-  process.stdout.write(`ZDR:         ${data.zdr_enforced ? green("enforced") : "standard"}\n`);
+  if (data.batch_configured !== undefined) {
+    process.stdout.write(`Batch API:   ${data.batch_configured ? green("enabled") : red("disabled")}\n`);
+  }
+  if (data.router_auto) {
+    const autoList = Array.isArray(data.router_auto.models) ? data.router_auto.models.join(", ") : "enabled";
+    process.stdout.write(`Router Auto: ${autoList}\n`);
+  }
+  process.stdout.write(`Native ZDR:  ${data.zdr_enforced ? green("enforced") : "standard"}\n`);
+  process.stdout.write(`Router Ret.: ${data.router_retention || "standard"}\n`);
   if (data.cold_start_mode) process.stdout.write(`Cold start:  ${data.cold_start_mode}\n`);
 }

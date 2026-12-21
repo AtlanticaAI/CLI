@@ -17,6 +17,12 @@ function promptSecret(promptText) {
       if (muted) return;
       origWrite.call(this, str);
     };
+    rl.on("SIGINT", () => {
+      muted = false;
+      process.stderr.write("\n");
+      rl.close();
+      reject(new CliError("Cancelled.", { code: 130 }));
+    });
     process.stderr.write(promptText);
     muted = true;
     rl.question("", (answer) => {
@@ -26,6 +32,16 @@ function promptSecret(promptText) {
       resolve(answer.trim());
     });
   });
+}
+
+function readAccountCredits(account) {
+  const credits = account?.credits ?? {};
+  return {
+    balanceMad: credits.balanceMad ?? account?.balanceMad ?? null,
+    purchasedMad: credits.totalPurchasedMad ?? account?.purchasedMad,
+    spentMad: credits.totalSpentMad ?? account?.spentMad,
+    gift: credits.gift ?? null,
+  };
 }
 
 export async function cmdLogin(args, ctx) {
@@ -71,6 +87,7 @@ export async function cmdLogin(args, ctx) {
   }
 
   const savedPath = writeConfig({ apiKey: key });
+  const acctCredits = account ? readAccountCredits(account) : null;
   const payload = {
     saved: true,
     configFile: savedPath,
@@ -79,7 +96,8 @@ export async function cmdLogin(args, ctx) {
       ? {
           name: account.name ?? null,
           email: account.email ?? null,
-          balanceMad: account.balanceMad ?? null,
+          balanceMad: acctCredits.balanceMad,
+          gift: acctCredits.gift,
         }
       : null,
   };
@@ -93,8 +111,13 @@ export async function cmdLogin(args, ctx) {
   process.stdout.write(`${green("Logged in.")} Saved key ${bold(payload.key)} to ${dim(savedPath)}\n`);
   if (account?.email) {
     process.stdout.write(
-      `Account: ${bold(account.name || account.email)} (${account.email}) | Balance: ${green(formatMad(account.balanceMad))}\n`,
+      `Account: ${bold(account.name || account.email)} (${account.email}) | Balance: ${green(formatMad(acctCredits.balanceMad))}\n`,
     );
+    if (acctCredits.gift?.balanceMad > 0) {
+      process.stdout.write(
+        `Gift:    ${formatMad(acctCredits.gift.balanceMad)}${acctCredits.gift.expiresAt ? ` (expires ${acctCredits.gift.expiresAt})` : ""}\n`,
+      );
+    }
   }
 }
 
@@ -147,6 +170,7 @@ export async function cmdWhoami(args, ctx) {
     verifiedVia = "api";
   }
 
+  const acctCredits = account ? readAccountCredits(account) : null;
   const payload = {
     authenticated: true,
     verifiedVia,
@@ -165,10 +189,15 @@ export async function cmdWhoami(args, ctx) {
   if (account) {
     process.stdout.write(`Name:      ${bold(account.name || "(not set)")}\n`);
     process.stdout.write(`Email:     ${account.email || "(unknown)"}\n`);
-    process.stdout.write(`Balance:   ${green(formatMad(account.balanceMad))}\n`);
-    if (account.purchasedMad !== undefined || account.spentMad !== undefined) {
+    process.stdout.write(`Balance:   ${green(formatMad(acctCredits.balanceMad))}\n`);
+    if (acctCredits.purchasedMad !== undefined || acctCredits.spentMad !== undefined) {
       process.stdout.write(
-        `Credits:   purchased ${formatMad(account.purchasedMad)} | spent ${formatMad(account.spentMad)}\n`,
+        `Credits:   purchased ${formatMad(acctCredits.purchasedMad)} | spent ${formatMad(acctCredits.spentMad)}\n`,
+      );
+    }
+    if (acctCredits.gift?.balanceMad > 0) {
+      process.stdout.write(
+        `Gift:      ${formatMad(acctCredits.gift.balanceMad)}${acctCredits.gift.expiresAt ? ` (expires ${acctCredits.gift.expiresAt})` : ""}\n`,
       );
     }
   } else {
