@@ -1,0 +1,3 @@
+{
+  "install": "git config user.name \"Atlantica Team\" && git config user.email \"contact@atlantica.ma\" && mkdir -p \"$HOME/.local/bin\" && ln -sfn \"$PWD/bin/atlantica.mjs\" \"$HOME/.local/bin/atlantica\" && chmod +x \"$PWD/bin/atlantica.mjs\" && (sed -i '/case \\$- in/,/esac/d' \"$HOME/.bashrc\" 2>/dev/null || true) && (grep -qxF 'export PATH=\"$HOME/.local/bin:$PATH\"' \"$HOME/.bashrc\" || echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> \"$HOME/.bashrc\")"
+}
