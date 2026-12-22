@@ -5,16 +5,32 @@ on:
     types: [published]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+      - name: Check that the versions and the tag agree
+        run: |
+          pkg="$(node -p 'require("./package.json").version')"
+          jsr="$(node -p 'require("./jsr.json").version')"
+          if [ "$pkg" != "$jsr" ]; then
+            echo "::error::package.json is $pkg but jsr.json is $jsr"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$pkg" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $pkg"
+            exit 1
+          fi
       - run: npm test
-      - run: npx jsr publish
+      - run: npx --yes jsr@0.16.1 publish

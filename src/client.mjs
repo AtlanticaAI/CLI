@@ -2,9 +2,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export const CLI_VERSION = "0.2.0";
+export const CLI_VERSION = "0.3.0";
 export const USER_AGENT = `atlantica-cli/${CLI_VERSION}`;
 export const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
+/** ElevenLabs voice "Sarah", by ID: the ID works whether or not the API resolves names */
+export const DEFAULT_ELEVENLABS_VOICE = "EXAVITQu4vr4xnSDxMaL";
 
 export class CliError extends Error {
   constructor(message, { code = 1, status = null, details = null } = {}) {
@@ -16,6 +18,17 @@ export class CliError extends Error {
   }
 }
 
+/** Rejects a key that cannot go in a header, without echoing it (fetch would print it in full) */
+export function assertCleanApiKey(key) {
+  if (/[^\x21-\x7e]/.test(key)) {
+    throw new CliError(
+      "The API key contains a line break, a space, or another invalid character. Copy it again from https://atlantica.ma/console.",
+      { code: 2 },
+    );
+  }
+  return key;
+}
+
 export function requireApiKey(runtime) {
   if (!runtime.apiKey) {
     throw new CliError(
@@ -23,7 +36,7 @@ export function requireApiKey(runtime) {
       { code: 2 },
     );
   }
-  return runtime.apiKey;
+  return assertCleanApiKey(runtime.apiKey);
 }
 
 const RETRY_DELAYS_MS = [300, 800];
@@ -32,23 +45,44 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const MAX_RETRY_WAIT_MS = 30_000;
+/** Connection errors that happen before a request is sent, so retrying cannot bill twice */
+const NOT_SENT_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]);
+
 function parseRetryAfterMs(headerVal, fallbackMs) {
   if (!headerVal) return fallbackMs;
   const secs = Number(headerVal);
-  if (Number.isFinite(secs) && secs >= 0) return Math.min(5000, Math.round(secs * 1000));
+  if (Number.isFinite(secs) && secs >= 0) return Math.round(secs * 1000);
   const dateMs = Date.parse(headerVal);
-  if (Number.isFinite(dateMs)) return Math.min(5000, Math.max(0, dateMs - Date.now()));
+  if (Number.isFinite(dateMs)) return Math.max(0, dateMs - Date.now());
   return fallbackMs;
 }
 
-async function fetchWithRetry(url, init = {}, { maxRetries = 2 } = {}) {
+/**
+ * `billed` marks requests that can cost credit. The API can charge for work done before a 503, so
+ * those are retried only on 429 and on connection errors that prove nothing was sent.
+ */
+async function fetchWithRetry(url, { timeoutMs, ...init } = {}, { maxRetries = 2, billed = false } = {}) {
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(url, init);
-    if ((res.status === 429 || res.status === 503) && attempt < maxRetries) {
-      await res.body?.cancel().catch(() => {});
-      const delayMs = parseRetryAfterMs(res.headers.get("retry-after"), RETRY_DELAYS_MS[attempt] ?? 800);
-      await sleep(delayMs);
-      continue;
+    const fallbackMs = RETRY_DELAYS_MS[attempt] ?? 800;
+    let res;
+    try {
+      res = await fetch(url, timeoutMs ? { ...init, signal: AbortSignal.timeout(timeoutMs) } : init);
+    } catch (err) {
+      if (attempt < maxRetries && NOT_SENT_CODES.has(err?.cause?.code)) {
+        await sleep(fallbackMs);
+        continue;
+      }
+      throw err;
+    }
+    if ((res.status === 429 || (res.status === 503 && !billed)) && attempt < maxRetries) {
+      const delayMs = parseRetryAfterMs(res.headers.get("retry-after"), fallbackMs);
+      // Asking again before the server is ready would only waste the attempt
+      if (delayMs <= MAX_RETRY_WAIT_MS) {
+        await res.body?.cancel().catch(() => {});
+        await sleep(delayMs);
+        continue;
+      }
     }
     return res;
   }
@@ -81,7 +115,9 @@ async function parseErrorResponse(res) {
   if (res.status === 429) {
     return new CliError(`Rate limit reached (429): ${msg}`, { status: 429, details: parsed });
   }
-  return new CliError(`API request failed (${res.status}): ${msg}`, {
+  const retryAfter = res.status === 503 ? Number(res.headers.get("retry-after")) : 0;
+  const hint = retryAfter > 0 ? ` (try again in ${retryAfter}s)` : "";
+  return new CliError(`API request failed (${res.status}): ${msg}${hint}`, {
     status: res.status,
     details: parsed,
   });
@@ -90,7 +126,7 @@ async function parseErrorResponse(res) {
 export async function fetchHealth(runtime) {
   const res = await fetchWithRetry(`${runtime.apiOrigin}/health`, {
     headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-    signal: AbortSignal.timeout(15_000),
+    timeoutMs: 15_000,
   });
   if (!res.ok) throw await parseErrorResponse(res);
   return res.json();
@@ -99,7 +135,7 @@ export async function fetchHealth(runtime) {
 export async function fetchCatalog(runtime) {
   const res = await fetchWithRetry(`${runtime.siteUrl}/api/catalog`, {
     headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-    signal: AbortSignal.timeout(15_000),
+    timeoutMs: 15_000,
   });
   if (!res.ok) throw await parseErrorResponse(res);
   return res.json();
@@ -107,10 +143,10 @@ export async function fetchCatalog(runtime) {
 
 export async function fetchOpenAiModels(runtime) {
   const headers = { "User-Agent": USER_AGENT, Accept: "application/json" };
-  if (runtime.apiKey) headers.Authorization = `Bearer ${runtime.apiKey}`;
+  if (runtime.apiKey) headers.Authorization = `Bearer ${assertCleanApiKey(runtime.apiKey)}`;
   const res = await fetchWithRetry(`${runtime.baseUrl}/models`, {
     headers,
-    signal: AbortSignal.timeout(15_000),
+    timeoutMs: 15_000,
   });
   if (!res.ok) throw await parseErrorResponse(res);
   return res.json();
@@ -132,7 +168,7 @@ export async function fetchAccountViaMcp(runtime) {
       method: "tools/call",
       params: { name: "get_account", arguments: {} },
     }),
-    signal: AbortSignal.timeout(15_000),
+    timeoutMs: 15_000,
   });
   if (!res.ok) throw await parseErrorResponse(res);
   const body = await res.json();
@@ -155,7 +191,7 @@ export async function warmupModel(runtime, model) {
       "User-Agent": USER_AGENT,
       Accept: "application/json",
     },
-    signal: AbortSignal.timeout(30_000),
+    timeoutMs: 30_000,
   });
   if (!res.ok && res.status !== 202) throw await parseErrorResponse(res);
   const body = await res.json().catch(() => ({
@@ -194,9 +230,22 @@ export function extractAtlanticaHeaders(headers) {
   };
 }
 
-export async function createChatCompletion(runtime, payload, { onDelta = null } = {}) {
+const CHAT_TIMEOUT_MS = 120_000;
+
+/** An `error` object inside a 200 response, as sent once a stream is already open */
+function bodyError(error, prefix) {
+  const message = typeof error === "string" ? error : error?.message || "unknown error";
+  const status = Number.isInteger(error?.code) ? error.code : null;
+  return new CliError(`${prefix}: ${message}`, { status, details: error });
+}
+
+export async function createChatCompletion(
+  runtime,
+  payload,
+  { onDelta = null, idleTimeoutMs = CHAT_TIMEOUT_MS } = {},
+) {
   const key = requireApiKey(runtime);
-  const res = await fetchWithRetry(`${runtime.baseUrl}/chat/completions`, {
+  const init = {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
@@ -205,18 +254,39 @@ export async function createChatCompletion(runtime, payload, { onDelta = null } 
       "User-Agent": USER_AGENT,
     },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(120_000),
-  });
-  if (!res.ok) throw await parseErrorResponse(res);
-
-  const meta = extractAtlanticaHeaders(res.headers);
+  };
+  const url = `${runtime.baseUrl}/chat/completions`;
 
   if (!payload.stream) {
+    const res = await fetchWithRetry(url, { ...init, timeoutMs: CHAT_TIMEOUT_MS }, { billed: true });
+    if (!res.ok) throw await parseErrorResponse(res);
     const data = await res.json();
-    return { data, meta };
+    if (data?.error) throw bodyError(data.error, "The API returned an error");
+    return { data, meta: extractAtlanticaHeaders(res.headers) };
   }
 
-  // Stream SSE chunks cleanly
+  // A stream may run for as long as data keeps arriving: the timeout only covers silence.
+  const controller = new AbortController();
+  let timer;
+  const touch = () => {
+    clearTimeout(timer);
+    timer = setTimeout(
+      () => controller.abort(new CliError(`No data from the API for ${Math.round(idleTimeoutMs / 1000)}s.`)),
+      idleTimeoutMs,
+    );
+  };
+  touch();
+  try {
+    const res = await fetchWithRetry(url, { ...init, signal: controller.signal }, { billed: true });
+    if (!res.ok) throw await parseErrorResponse(res);
+    return await readChatStream(res, payload, { onDelta, touch });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readChatStream(res, payload, { onDelta, touch }) {
+  const meta = extractAtlanticaHeaders(res.headers);
   const reader = res.body?.getReader();
   if (!reader) throw new CliError("Streaming response body was empty.");
 
@@ -225,37 +295,58 @@ export async function createChatCompletion(runtime, payload, { onDelta = null } 
   let fullText = "";
   let model = payload.model;
   let finishReason = null;
+  let sawDone = false;
   let usage = null;
   let citations = [];
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split(/\r?\n/);
-    buffer = lines.pop() ?? "";
-
-    for (const line of lines) {
-      if (!line.startsWith("data:")) continue;
-      const raw = line.slice(5).trim();
-      if (!raw || raw === "[DONE]") continue;
-      let chunk;
-      try {
-        chunk = JSON.parse(raw);
-      } catch {
-        continue;
-      }
-      if (chunk.model) model = chunk.model;
-      if (chunk.usage) usage = chunk.usage;
-      if (Array.isArray(chunk.citations)) citations = chunk.citations;
-      const choice = chunk.choices?.[0];
-      const delta = choice?.delta?.content;
-      if (delta) {
-        fullText += delta;
-        if (onDelta) onDelta(delta);
-      }
-      if (choice?.finish_reason) finishReason = choice.finish_reason;
+  const handleLine = (line) => {
+    if (!line.startsWith("data:")) return;
+    const raw = line.slice(5).trim();
+    if (!raw) return;
+    if (raw === "[DONE]") {
+      sawDone = true;
+      return;
     }
+    let chunk;
+    try {
+      chunk = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (chunk.error) throw bodyError(chunk.error, "The stream failed");
+    if (chunk.model) model = chunk.model;
+    if (chunk.usage) usage = chunk.usage;
+    if (Array.isArray(chunk.citations)) citations = chunk.citations;
+    const choice = chunk.choices?.[0];
+    const delta = choice?.delta?.content;
+    if (delta) {
+      fullText += delta;
+      if (onDelta) onDelta(delta);
+    }
+    if (choice?.finish_reason === "error") throw bodyError(choice.error, "The stream failed");
+    if (choice?.finish_reason) finishReason = choice.finish_reason;
+  };
+
+  while (true) {
+    let part;
+    try {
+      part = await reader.read();
+    } catch (err) {
+      if (err instanceof CliError) throw err;
+      throw new CliError(`The stream was cut before the answer finished (${err?.message || err}).`);
+    }
+    touch();
+    buffer += part.done ? decoder.decode() : decoder.decode(part.value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    // The last event may come without a trailing newline
+    buffer = part.done ? "" : (lines.pop() ?? "");
+    lines.forEach(handleLine);
+    if (part.done) break;
+  }
+
+  // Some routes end with [DONE] but no finish_reason; a cut stream has neither
+  if (!finishReason && !sawDone) {
+    throw new CliError("The stream ended before the answer finished.");
   }
 
   return {
@@ -320,22 +411,37 @@ export async function transcribeAudioFile(
       "User-Agent": USER_AGENT,
     },
     body: form,
-    signal: AbortSignal.timeout(120_000),
-  });
+    timeoutMs: 120_000,
+  }, { billed: true });
   if (!res.ok) throw await parseErrorResponse(res);
 
   const meta = extractAtlanticaHeaders(res.headers);
-  if (responseFormat === "text") {
+  // Some models answer in JSON whatever format was asked for
+  if (responseFormat === "text" && !(res.headers.get("content-type") || "").includes("json")) {
     const text = await res.text();
     return { data: { text: text.trim() }, meta };
   }
   const data = await res.json();
+  if (responseFormat === "text") return { data: { text: String(data?.text ?? "").trim() }, meta };
   return { data, meta };
+}
+
+/** Which service speaks for a TTS model id: "native", "elevenlabs" or "router" */
+export function ttsProvider(model) {
+  const id = String(model || "").trim().toLowerCase();
+  if (/^(atlantica[-/])?ttsd?(-1\.0)?$/.test(id)) return "native";
+  if (/^(eleven_|elevenlabs\/)/.test(id)) return "elevenlabs";
+  return "router";
+}
+
+/** Default voice for a TTS model; router models use their own default */
+export function defaultVoice(model) {
+  return { native: "salma", elevenlabs: DEFAULT_ELEVENLABS_VOICE }[ttsProvider(model)];
 }
 
 export async function synthesizeSpeech(
   runtime,
-  { input, model = "atlantica-tts-1.0", voice = "salma", speed, instructions, responseFormat } = {},
+  { input, model = "atlantica-tts-1.0", voice = defaultVoice(model), speed, instructions, responseFormat } = {},
 ) {
   const key = requireApiKey(runtime);
   const payload = { model, voice, input };
@@ -351,8 +457,8 @@ export async function synthesizeSpeech(
       "User-Agent": USER_AGENT,
     },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(120_000),
-  });
+    timeoutMs: 120_000,
+  }, { billed: true });
   if (!res.ok) throw await parseErrorResponse(res);
 
   const meta = extractAtlanticaHeaders(res.headers);
@@ -381,17 +487,19 @@ export async function createBatch(
       "User-Agent": USER_AGENT,
     },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(60_000),
-  });
+    timeoutMs: 60_000,
+  }, { billed: true });
   if (!res.ok) throw await parseErrorResponse(res);
   return res.json();
 }
 
-export async function listBatches(runtime, { limit, status } = {}) {
+const LIST_PAGE_MAX = 100;
+
+async function fetchBatchPage(runtime, { limit, after } = {}) {
   const key = requireApiKey(runtime);
   const params = new URLSearchParams();
   if (limit !== undefined) params.set("limit", String(limit));
-  if (status) params.set("status", status);
+  if (after) params.set("after", after);
   const qs = params.toString() ? `?${params}` : "";
   const res = await fetchWithRetry(`${runtime.baseUrl}/batches${qs}`, {
     headers: {
@@ -399,10 +507,39 @@ export async function listBatches(runtime, { limit, status } = {}) {
       Accept: "application/json",
       "User-Agent": USER_AGENT,
     },
-    signal: AbortSignal.timeout(30_000),
+    timeoutMs: 30_000,
   });
   if (!res.ok) throw await parseErrorResponse(res);
   return res.json();
+}
+
+const normalizeStatus = (status) => String(status || "").trim().toLowerCase().replace("canceled", "cancelled");
+
+/** The API neither filters by status nor returns over 100 rows, so both are done here, page by page. */
+export async function listBatches(runtime, { limit, status } = {}) {
+  if (!status && (limit === undefined || limit <= LIST_PAGE_MAX)) return fetchBatchPage(runtime, { limit });
+
+  const want = limit ?? 20;
+  const wantedStatus = status ? normalizeStatus(status) : null;
+  const found = [];
+  let after;
+  let more = true;
+  while (more && found.length <= want) {
+    const page = await fetchBatchPage(runtime, { limit: LIST_PAGE_MAX, after });
+    const rows = Array.isArray(page.data) ? page.data : [];
+    found.push(...rows.filter((b) => !wantedStatus || normalizeStatus(b.status) === wantedStatus));
+    const next = page.last_id ?? rows[rows.length - 1]?.id;
+    more = Boolean(page.has_more && next && next !== after);
+    after = next;
+  }
+  const data = found.slice(0, want);
+  return {
+    object: "list",
+    data,
+    has_more: found.length > want,
+    first_id: data[0]?.id ?? null,
+    last_id: data[data.length - 1]?.id ?? null,
+  };
 }
 
 export async function getBatch(runtime, batchId) {
@@ -413,28 +550,35 @@ export async function getBatch(runtime, batchId) {
       Accept: "application/json",
       "User-Agent": USER_AGENT,
     },
-    signal: AbortSignal.timeout(30_000),
+    timeoutMs: 30_000,
   });
   if (!res.ok) throw await parseErrorResponse(res);
   return res.json();
 }
 
-export async function getBatchResults(runtime, batchId) {
+async function fetchResultsPage(runtime, batchId, { limit, after, cursor }) {
   const key = requireApiKey(runtime);
-  const res = await fetchWithRetry(`${runtime.baseUrl}/batches/${encodeURIComponent(batchId)}/results`, {
+  const params = new URLSearchParams();
+  if (limit !== undefined) params.set("limit", String(limit));
+  if (after) params.set("after", after);
+  if (cursor) params.set("cursor", cursor);
+  const qs = params.toString() ? `?${params}` : "";
+  const res = await fetchWithRetry(`${runtime.baseUrl}/batches/${encodeURIComponent(batchId)}/results${qs}`, {
     headers: {
       Authorization: `Bearer ${key}`,
       Accept: "application/x-ndjson, application/json, text/plain",
       "User-Agent": USER_AGENT,
     },
-    signal: AbortSignal.timeout(120_000),
+    timeoutMs: 120_000,
   });
   if (!res.ok) throw await parseErrorResponse(res);
   const raw = await res.text();
   const contentType = res.headers.get("content-type") || "";
   if (contentType.includes("application/json")) {
     try {
-      return { raw, items: JSON.parse(raw), contentType };
+      const parsed = JSON.parse(raw);
+      const rows = [parsed, parsed?.data, parsed?.results].find(Array.isArray) ?? [parsed];
+      return { raw, items: parsed, rows, contentType, envelope: Array.isArray(parsed) ? {} : parsed };
     } catch {
       // Fall through to JSONL parsing
     }
@@ -450,7 +594,57 @@ export async function getBatchResults(runtime, batchId) {
         return line;
       }
     });
-  return { raw, items, contentType };
+  return { raw, items, rows: items, contentType, envelope: {} };
+}
+
+/** First page size to try when the whole file is over the API's response limit; halved as needed */
+const RESULTS_PAGE_SIZE = 512;
+
+/**
+ * Fetches every result. Small files come in one response; larger ones (HTTP 413) in pages, which
+ * are joined as JSONL. `limit` is the page size, `after` the id to start from.
+ */
+export async function getBatchResults(runtime, batchId, { limit, after } = {}) {
+  let pageSize = limit;
+  let position = { after };
+  let first = null;
+  const rows = [];
+  const seen = new Set();
+
+  while (true) {
+    let page;
+    try {
+      page = await fetchResultsPage(runtime, batchId, { limit: pageSize, ...position });
+    } catch (err) {
+      if (!(err instanceof CliError) || err.status !== 413 || pageSize === 1) throw err;
+      pageSize = pageSize === undefined ? RESULTS_PAGE_SIZE : Math.floor(pageSize / 2);
+      continue;
+    }
+
+    const rowId = (row) => row?.id ?? row?.custom_id;
+    const firstId = rowId(page.rows[0]);
+    if (firstId !== undefined && seen.has(firstId)) {
+      throw new CliError("The API returned the same page of results twice, so the results are incomplete.");
+    }
+    page.rows.forEach((row) => seen.add(rowId(row)));
+
+    const { has_more: hasMore, next_cursor: cursor, last_id: lastId } = page.envelope;
+    // Without a has_more flag, a page of exactly the size asked for may have another after it
+    const more = hasMore ?? (Boolean(cursor) || (pageSize !== undefined && page.rows.length === pageSize));
+    const next = cursor ? { cursor } : { after: lastId ?? rowId(page.rows[page.rows.length - 1]) };
+
+    if (!first && !more) return { raw: page.raw, items: page.items, contentType: page.contentType };
+    first ??= page;
+    rows.push(...page.rows);
+    if (!more) break;
+    if (!next.cursor && !next.after) {
+      throw new CliError("The API did not say where the next page of results starts, so the results are incomplete.");
+    }
+    position = next;
+  }
+
+  const raw = rows.map((row) => (typeof row === "string" ? row : JSON.stringify(row))).join("\n") + "\n";
+  return { raw, items: rows, contentType: "application/x-ndjson" };
 }
 
 export async function cancelBatch(runtime, batchId) {
@@ -462,7 +656,7 @@ export async function cancelBatch(runtime, batchId) {
       Accept: "application/json",
       "User-Agent": USER_AGENT,
     },
-    signal: AbortSignal.timeout(30_000),
+    timeoutMs: 30_000,
   });
   if (!res.ok) throw await parseErrorResponse(res);
   return res.json();
@@ -477,7 +671,7 @@ export async function deleteBatch(runtime, batchId) {
       Accept: "application/json",
       "User-Agent": USER_AGENT,
     },
-    signal: AbortSignal.timeout(30_000),
+    timeoutMs: 30_000,
   });
   if (!res.ok) throw await parseErrorResponse(res);
   return res.json();

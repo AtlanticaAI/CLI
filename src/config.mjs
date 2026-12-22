@@ -105,6 +105,16 @@ export function normalizeOrigin(url) {
   return String(url || DEFAULT_SITE_URL).trim().replace(/\/+$/, "");
 }
 
+/** True for plain http:// to another machine */
+export function isInsecureUrl(url) {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === "http:" && !/^(localhost|.*\.localhost|127(\.\d+){3}|\[::1\])$/.test(hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function maskApiKey(key) {
   if (!key) return "(none)";
   const s = String(key);

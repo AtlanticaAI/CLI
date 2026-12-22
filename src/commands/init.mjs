@@ -107,7 +107,7 @@ export async function cmdInit(args, ctx) {
   }
 
   const lang = values.lang.toLowerCase();
-  const tpl = TEMPLATES[lang];
+  const tpl = Object.hasOwn(TEMPLATES, lang) ? TEMPLATES[lang] : null;
   if (!tpl) {
     throw new CliError(`Unsupported --lang '${values.lang}'. Expected ts, js, or python.`, { code: 2 });
   }

@@ -23,6 +23,8 @@ export const TIFINAGH_TO_LATIN = Object.freeze({
   "ⵒ": "p", "ⵇ": "q", "ⵔ": "r", "ⵕ": "ṛ", "ⵙ": "s", "ⵚ": "ṣ",
   "ⵜ": "t", "ⵟ": "ṭ", "ⵡ": "w", "ⵅ": "x", "ⵢ": "y", "ⵣ": "z",
   "ⵥ": "ẓ", "ⵄ": "ɛ", "ⵖ": "ɣ", "ⵯ": "ʷ", "ⵠ": "v",
+  // Tarifit letter outside the IRCAM set: read, but never written
+  "ⵞ": "č",
 });
 
 export const LATIN_DIGRAPHS_TO_TIFINAGH = Object.freeze({
@@ -74,7 +76,7 @@ export const ARABIC_TO_LATIN = Object.freeze({
 
 const VARIANT_FOLD = Object.freeze({
   Ɣ: "ɣ", ġ: "ɣ", Ġ: "ɣ", ḫ: "x", Ḫ: "x", ε: "ɛ", Ε: "ɛ",
-  š: "c", Š: "c", ž: "j", Ž: "j", "‐": "-", "‑": "-", "ꞌ": "'", "’": "'",
+  ž: "j", Ž: "j", "‐": "-", "‑": "-", "ꞌ": "'", "’": "'",
 });
 
 export const PUNCTUATION = new Set(
@@ -96,8 +98,9 @@ const TIFINAGH_RUN_RE = new RegExp(
   "g",
 );
 
+// š becomes c, except before h: "ch" would read as one sound
 const foldVariants = (text) =>
-  [...text].map((ch) => VARIANT_FOLD[ch] ?? ch).join("");
+  [...text.replace(/[šŠ](?![hH])/g, "c")].map((ch) => VARIANT_FOLD[ch] ?? ch).join("");
 
 const isLatinLetter = (ch) => LETTER_RE.test(ch) && LATIN_LETTER_RE.test(ch);
 

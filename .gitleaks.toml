@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up key used by the tests"
+regexes = ['''atl_live_testkey_1234567890abcdef''']

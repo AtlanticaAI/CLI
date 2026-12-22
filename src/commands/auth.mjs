@@ -1,7 +1,7 @@
 import readline from "node:readline";
 import { parseArgs } from "node:util";
 import { clearConfigKey, maskApiKey, writeConfig } from "../config.mjs";
-import { CliError, fetchAccountViaMcp, fetchOpenAiModels, requireApiKey } from "../client.mjs";
+import { CliError, assertCleanApiKey, fetchAccountViaMcp, fetchOpenAiModels, requireApiKey } from "../client.mjs";
 import { formatMad, printJson } from "../format.mjs";
 
 function promptSecret(promptText) {
@@ -73,6 +73,7 @@ export async function cmdLogin(args, ctx) {
     key = await promptSecret("Atlantica API key (atl_live_...): ");
   }
   if (!key) throw new CliError("API key cannot be empty.", { code: 2 });
+  assertCleanApiKey(key);
 
   const candidateRuntime = { ...ctx.runtime, apiKey: key, apiKeySource: "flag" };
   let account = null;

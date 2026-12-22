@@ -24,7 +24,8 @@ function printBatchHelp() {
       "                              [--endpoint /v1/chat/completions] [--window 24h]",
       "  list                        List batch jobs [--limit <n>] [--status <status>]",
       "  get <batch-id>              Show status and usage for a batch job",
-      "  results <batch-id>          Fetch batch results (JSONL) [-o <output-file>]",
+      "  results <batch-id>          Fetch all batch results (JSONL) [-o <output-file>]",
+      "                              [--limit <results-per-page>] [--after <result-id>]",
       "  cancel <batch-id>           Cancel a pending or in-progress batch job",
       "  delete <batch-id>           Delete a terminal batch job record",
       "",
@@ -34,6 +35,13 @@ function printBatchHelp() {
       "  atlantica batch results batch_abc123 -o out.jsonl",
     ].join("\n") + "\n",
   );
+}
+
+function parseLimit(value) {
+  if (value === undefined) return undefined;
+  const limit = Number(value);
+  if (!Number.isInteger(limit) || limit < 1) throw new CliError("Invalid --limit value.", { code: 2 });
+  return limit;
 }
 
 function loadBatchRequests(filePath) {
@@ -142,12 +150,7 @@ export async function cmdBatch(args, ctx) {
       printBatchHelp();
       return;
     }
-    let limit;
-    if (values.limit !== undefined) {
-      limit = Number(values.limit);
-      if (!Number.isInteger(limit) || limit < 1) throw new CliError("Invalid --limit value.", { code: 2 });
-    }
-    const data = await listBatches(ctx.runtime, { limit, status: values.status });
+    const data = await listBatches(ctx.runtime, { limit: parseLimit(values.limit), status: values.status });
     if (ctx.json) {
       printJson(data);
       return;
@@ -199,6 +202,8 @@ export async function cmdBatch(args, ctx) {
       args: rest,
       options: {
         output: { type: "string", short: "o" },
+        limit: { type: "string", short: "n" },
+        after: { type: "string" },
         help: { type: "boolean", short: "h", default: false },
       },
       allowPositionals: true,
@@ -211,7 +216,10 @@ export async function cmdBatch(args, ctx) {
     if (!batchId) {
       throw new CliError("Missing batch ID. Usage: atlantica batch results <batch-id> [-o <file>]", { code: 2 });
     }
-    const result = await getBatchResults(ctx.runtime, batchId);
+    const result = await getBatchResults(ctx.runtime, batchId, {
+      limit: parseLimit(values.limit),
+      after: values.after,
+    });
     if (values.output) {
       const outPath = path.resolve(values.output);
       fs.mkdirSync(path.dirname(outPath), { recursive: true });

@@ -91,14 +91,22 @@ export async function cmdChat(args, ctx) {
   }
 
   let streamedAny = false;
-  const { data, meta } = await createChatCompletion(ctx.runtime, payload, {
-    onDelta: payload.stream
-      ? (delta) => {
-          streamedAny = true;
-          process.stdout.write(delta);
-        }
-      : null,
-  });
+  let result;
+  try {
+    result = await createChatCompletion(ctx.runtime, payload, {
+      onDelta: payload.stream
+        ? (delta) => {
+            streamedAny = true;
+            process.stdout.write(delta);
+          }
+        : null,
+    });
+  } catch (err) {
+    // Keep the error message off the partial answer's last line
+    if (streamedAny) process.stdout.write("\n");
+    throw err;
+  }
+  const { data, meta } = result;
 
   const reply = data?.choices?.[0]?.message?.content ?? "";
   const citations = Array.isArray(data?.citations)
