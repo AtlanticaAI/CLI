@@ -52,6 +52,7 @@ export interface CreateBatchOptions {
 export declare const CLI_VERSION: string;
 export declare const USER_AGENT: string;
 export declare const MAX_AUDIO_BYTES: number;
+export declare const DEFAULT_ELEVENLABS_VOICE: string;
 
 export declare class CliError extends Error {
   exitCode: number;
@@ -60,6 +61,7 @@ export declare class CliError extends Error {
   constructor(message: string, options?: { code?: number; status?: number | null; details?: unknown });
 }
 
+export declare function assertCleanApiKey(key: string): string;
 export declare function requireApiKey(runtime: AtlanticaRuntime): string;
 export declare function fetchHealth(runtime: AtlanticaRuntime): Promise<Record<string, unknown>>;
 export declare function fetchCatalog(runtime: AtlanticaRuntime): Promise<{ version?: number; updatedAt?: string; models: Array<Record<string, unknown>> }>;
@@ -70,7 +72,7 @@ export declare function extractAtlanticaHeaders(headers: Headers): AtlanticaHead
 export declare function createChatCompletion(
   runtime: AtlanticaRuntime,
   payload: Record<string, unknown>,
-  options?: { onDelta?: ((delta: string) => void) | null },
+  options?: { onDelta?: ((delta: string) => void) | null; idleTimeoutMs?: number },
 ): Promise<{ data: Record<string, unknown>; meta: AtlanticaHeaders }>;
 export declare function transcribeAudioFile(
   runtime: AtlanticaRuntime,
@@ -84,6 +86,8 @@ export declare function transcribeAudioFile(
     responseFormat?: string;
   },
 ): Promise<{ data: Record<string, unknown>; meta: AtlanticaHeaders }>;
+export declare function ttsProvider(model: string): "native" | "elevenlabs" | "router";
+export declare function defaultVoice(model: string): string | undefined;
 export declare function synthesizeSpeech(
   runtime: AtlanticaRuntime,
   options: {
@@ -104,6 +108,7 @@ export declare function getBatch(runtime: AtlanticaRuntime, batchId: string): Pr
 export declare function getBatchResults(
   runtime: AtlanticaRuntime,
   batchId: string,
+  options?: { limit?: number; after?: string },
 ): Promise<{ raw: string; items: unknown; contentType: string }>;
 export declare function cancelBatch(runtime: AtlanticaRuntime, batchId: string): Promise<Record<string, unknown>>;
 export declare function deleteBatch(runtime: AtlanticaRuntime, batchId: string): Promise<Record<string, unknown>>;

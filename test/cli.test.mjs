@@ -10,6 +10,10 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN = path.resolve(__dirname, "../bin/atlantica.mjs");
 
+const VERSION = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../package.json"), "utf8")).version;
+/** The suite also runs under Deno, whose executable needs a subcommand */
+const RUNTIME_ARGS = process.versions.deno ? ["run", "-A"] : [];
+
 const MOCK_CATALOG = {
   version: 1,
   updatedAt: "2026-12-20T03:17:19.837Z",
@@ -69,7 +73,7 @@ const MOCK_CATALOG = {
 
 function runCli(args, { env = {}, input = undefined, cwd = undefined } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [BIN, ...args], {
+    const child = spawn(process.execPath, [...RUNTIME_ARGS, BIN, ...args], {
       env: {
         ...process.env,
         NO_COLOR: "1",
@@ -310,10 +314,10 @@ describe("@atlantica/cli", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("prints version 0.2.0 and help cleanly", async () => {
+  it("prints the package version and help cleanly", async () => {
     const ver = await runCli(["--version"]);
     assert.equal(ver.code, 0);
-    assert.equal(ver.stdout.trim(), "0.2.0");
+    assert.equal(ver.stdout.trim(), VERSION);
 
     const help = await runCli(["--help"]);
     assert.equal(help.code, 0);

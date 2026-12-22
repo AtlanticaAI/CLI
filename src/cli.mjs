@@ -1,6 +1,6 @@
 // @ts-self-types="./cli.d.ts"
 import { CLI_VERSION, CliError } from "./client.mjs";
-import { resolveRuntime } from "./config.mjs";
+import { isInsecureUrl, resolveRuntime } from "./config.mjs";
 import { createStyler, printJson } from "./format.mjs";
 import { cmdLogin, cmdLogout, cmdWhoami } from "./commands/auth.mjs";
 import { cmdHealth } from "./commands/health.mjs";
@@ -27,6 +27,8 @@ const COMMANDS = {
   warmup: cmdWarmup,
   init: cmdInit,
 };
+
+const OFFLINE_COMMANDS = new Set(["logout", "tifinagh", "init"]);
 
 function printMainHelp() {
   process.stdout.write(
@@ -126,7 +128,7 @@ export async function runCli(rawArgs) {
     return 0;
   }
 
-  const handler = COMMANDS[command];
+  const handler = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : null;
   if (!handler) {
     const message = `Unknown command '${command}'. Run \`atlantica --help\` to see available commands.`;
     if (globals.json) {
@@ -142,6 +144,11 @@ export async function runCli(rawArgs) {
     baseUrl: globals.baseUrl,
     siteUrl: globals.siteUrl,
   });
+  for (const url of [runtime.baseUrl, runtime.siteUrl]) {
+    if (!OFFLINE_COMMANDS.has(command) && isInsecureUrl(url)) {
+      process.stderr.write(`Warning: ${new URL(url).origin} is not HTTPS, so your API key would be sent unencrypted.\n`);
+    }
+  }
   const ctx = {
     json: globals.json,
     style: createStyler({ noColor: globals.noColor }),

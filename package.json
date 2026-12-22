@@ -1,6 +1,6 @@
 {
   "name": "@atlantica/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Official zero-dependency CLI for Atlantica AI: Moroccan Darija & Tamazight chat, audio transcription, voice synthesis, Model Router, async Batch API, MAD cost estimation, and deterministic Tifinagh conversion.",
   "type": "module",
   "bin": {

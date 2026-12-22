@@ -23,6 +23,8 @@ export const TIFINAGH_TO_LATIN = Object.freeze({
   "ⵒ": "p", "ⵇ": "q", "ⵔ": "r", "ⵕ": "ṛ", "ⵙ": "s", "ⵚ": "ṣ",
   "ⵜ": "t", "ⵟ": "ṭ", "ⵡ": "w", "ⵅ": "x", "ⵢ": "y", "ⵣ": "z",
   "ⵥ": "ẓ", "ⵄ": "ɛ", "ⵖ": "ɣ", "ⵯ": "ʷ", "ⵠ": "v",
+  // Tarifit letter outside the IRCAM set: read, but never written
+  "ⵞ": "č",
 });
 
 export const LATIN_DIGRAPHS_TO_TIFINAGH = Object.freeze({
