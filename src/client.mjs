@@ -216,6 +216,15 @@ export function extractAtlanticaHeaders(headers) {
       citationsHeader = rawCitations;
     }
   }
+  let preparedScript = null;
+  const rawPrepared = headers.get("x-atlantica-prepared-script");
+  if (rawPrepared) {
+    try {
+      preparedScript = decodeURIComponent(rawPrepared);
+    } catch {
+      preparedScript = rawPrepared;
+    }
+  }
   return {
     route: headers.get("x-atlantica-route") || null,
     routedModel: headers.get("x-atlantica-routed-model") || null,
@@ -227,6 +236,9 @@ export function extractAtlanticaHeaders(headers) {
       ? Number(headers.get("x-atlantica-rag-passages"))
       : null,
     citationsHeader,
+    scriptPrepared: headers.get("x-atlantica-script-prepared") || null,
+    diacritics: headers.get("x-atlantica-diacritics") || null,
+    preparedScript,
   };
 }
 
@@ -439,15 +451,52 @@ export function defaultVoice(model) {
   return { native: "salma", elevenlabs: DEFAULT_ELEVENLABS_VOICE }[ttsProvider(model)];
 }
 
+export async function prepareSpeechScript(
+  runtime,
+  { input, diacritics = "targeted", style } = {},
+) {
+  const key = requireApiKey(runtime);
+  const payload = { input, diacritics };
+  if (style) payload.style = style;
+
+  const res = await fetchWithRetry(`${runtime.baseUrl}/audio/speech/prepare`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "User-Agent": USER_AGENT,
+    },
+    body: JSON.stringify(payload),
+    timeoutMs: 60_000,
+  }, { billed: true });
+  if (!res.ok) throw await parseErrorResponse(res);
+
+  const meta = extractAtlanticaHeaders(res.headers);
+  const data = await res.json();
+  return { data, meta };
+}
+
 export async function synthesizeSpeech(
   runtime,
-  { input, model = "atlantica-tts-1.0", voice = defaultVoice(model), speed, instructions, responseFormat } = {},
+  {
+    input,
+    model = "atlantica-tts-1.0",
+    voice = defaultVoice(model),
+    speed,
+    instructions,
+    responseFormat,
+    prepareScript,
+    diacritics,
+  } = {},
 ) {
   const key = requireApiKey(runtime);
   const payload = { model, voice, input };
   if (speed !== undefined) payload.speed = speed;
   if (instructions) payload.instructions = instructions;
   if (responseFormat) payload.response_format = responseFormat;
+  if (prepareScript !== undefined && prepareScript !== false) payload.prepare_script = prepareScript;
+  if (diacritics) payload.diacritics = diacritics;
 
   const res = await fetchWithRetry(`${runtime.baseUrl}/audio/speech`, {
     method: "POST",

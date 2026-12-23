@@ -5,6 +5,7 @@ import {
   CliError,
   DEFAULT_ELEVENLABS_VOICE,
   defaultVoice,
+  prepareSpeechScript,
   requireApiKey,
   synthesizeSpeech,
   transcribeAudioFile,
@@ -153,6 +154,9 @@ export async function cmdSpeak(args, ctx) {
       voice: { type: "string", short: "V" },
       output: { type: "string", short: "o" },
       force: { type: "boolean", default: false },
+      optimize: { type: "boolean", short: "O", default: false },
+      "optimize-only": { type: "boolean", default: false },
+      diacritics: { type: "string" },
       "response-format": { type: "string" },
       speed: { type: "string" },
       instructions: { type: "string" },
@@ -175,6 +179,10 @@ export async function cmdSpeak(args, ctx) {
         `                              ${DEFAULT_ELEVENLABS_VOICE} (Sarah) for ElevenLabs)`,
         "  -o, --output <path|->       Output audio path (default: speech.<format>; use '-' for stdout)",
         "      --force                 Overwrite the default output file if it exists",
+        "  -O, --optimize              Review script with Atlantica LLM before synthesis (converts Arabizi,",
+        "                              expands numbers/times, applies TTS guidelines)",
+        "      --optimize-only         Optimize script and print it without generating audio",
+        "      --diacritics <mode>     Tachkil mode for optimization: targeted (default), light, none",
         "      --response-format <fmt> Output format: mp3 (default), wav, pcm (ElevenLabs: mp3 only)",
         "      --speed <n>             Playback speed (Router models only)",
         "      --instructions <text>   Delivery instructions (Router models only)",
@@ -182,6 +190,8 @@ export async function cmdSpeak(args, ctx) {
         "",
         "Examples:",
         '  atlantica speak "مرحبا بيكم في أتلانتيكا" -o welcome.mp3',
+        '  atlantica speak "Salam, taman 250 dh m3a 15:00" --optimize -o promo.mp3',
+        '  atlantica speak "Salam, marhba bik f Marrakech" --optimize-only',
         '  echo "Salam, labas?" | atlantica speak --model eleven_v4 --voice Adam -o greeting.mp3',
       ].join("\n") + "\n",
     );
@@ -194,6 +204,26 @@ export async function cmdSpeak(args, ctx) {
   }
   if (!input) {
     throw new CliError("Provide text to synthesize or pipe text via stdin.", { code: 2 });
+  }
+
+  if (values.diacritics && !["targeted", "light", "none"].includes(values.diacritics)) {
+    throw new CliError("Invalid --diacritics (expected targeted, light, or none).", { code: 2 });
+  }
+
+  if (values["optimize-only"]) {
+    requireApiKey(ctx.runtime);
+    const { data } = await prepareSpeechScript(ctx.runtime, {
+      input,
+      diacritics: values.diacritics || "targeted",
+      style: values.instructions,
+    });
+    if (ctx.json) {
+      printJson(data);
+      return;
+    }
+    const script = String(data.script ?? "");
+    process.stdout.write(script + (script.endsWith("\n") ? "" : "\n"));
+    return;
   }
 
   let speed;
@@ -222,6 +252,7 @@ export async function cmdSpeak(args, ctx) {
   }
 
   const voice = values.voice || defaultVoice(values.model);
+  const prepareScript = values.optimize ? "llm" : values.diacritics ? "auto" : undefined;
 
   const { audio, contentType, meta } = await synthesizeSpeech(ctx.runtime, {
     input,
@@ -230,6 +261,8 @@ export async function cmdSpeak(args, ctx) {
     speed,
     instructions: values.instructions,
     responseFormat,
+    prepareScript,
+    diacritics: values.diacritics || (values.optimize ? "targeted" : undefined),
   });
 
   if (output === "-") {
@@ -247,9 +280,12 @@ export async function cmdSpeak(args, ctx) {
     contentType,
     model: values.model,
     voice: voice ?? null,
-    characters: input.length,
+    characters: (meta.preparedScript || input).length,
     route: meta.route,
     zdr: meta.zdr,
+    ...(meta.scriptPrepared ? { scriptPrepared: meta.scriptPrepared } : {}),
+    ...(meta.diacritics ? { diacritics: meta.diacritics } : {}),
+    ...(meta.preparedScript ? { preparedScript: meta.preparedScript } : {}),
   };
 
   if (ctx.json) {
@@ -258,6 +294,9 @@ export async function cmdSpeak(args, ctx) {
   }
 
   const { green, bold, dim } = ctx.style;
+  if (meta.preparedScript) {
+    process.stderr.write(`${dim(`Optimized script (${meta.diacritics || "targeted"}): ${meta.preparedScript}`)}\n`);
+  }
   process.stdout.write(
     `${green("Saved")} ${bold(output)} ${dim(`(${audio.length} bytes, ${values.model}, voice=${voice ?? "default"})`)}\n`,
   );
