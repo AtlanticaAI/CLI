@@ -511,7 +511,7 @@ describe("@atlantica/cli", () => {
     assert.equal(rTts.code, 0);
     const tts = JSON.parse(rTts.stdout);
     assert.equal(tts.model, "atlantica-tts-1.0");
-    assert.equal(tts.voice, "salma");
+    assert.equal(tts.voice, "karim");
     assert.equal(lastSpeechBody.model, "atlantica-tts-1.0");
     assert.equal(tts.bytes, 20);
     assert.equal(fs.readFileSync(outMp3, "utf8"), "ID3MOCKMP3AUDIOBYTES");

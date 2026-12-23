@@ -218,7 +218,7 @@ describe("@atlantica/cli regressions", () => {
       };
       assert.equal(await voiceFor("-m", "eleven_v4"), "EXAVITQu4vr4xnSDxMaL");
       assert.equal(await voiceFor("-m", "eleven_v4", "--voice", "Adam"), "Adam");
-      assert.equal(await voiceFor(), "salma");
+      assert.equal(await voiceFor(), "karim");
       assert.equal(await voiceFor("-m", "openai/some-tts"), undefined);
     });
 

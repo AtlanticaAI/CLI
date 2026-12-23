@@ -175,7 +175,7 @@ export async function cmdSpeak(args, ctx) {
         "",
         "Options:",
         "  -m, --model <id>            TTS model (default: atlantica-tts-1.0; also eleven_v4, eleven_v4_turbo)",
-        "  -V, --voice <name|id>       Voice name or ID (default: salma for native TTS,",
+        "  -V, --voice <name|id>       Voice name or ID (default: karim for native TTS,",
         `                              ${DEFAULT_ELEVENLABS_VOICE} (Sarah) for ElevenLabs)`,
         "  -o, --output <path|->       Output audio path (default: speech.<format>; use '-' for stdout)",
         "      --force                 Overwrite the default output file if it exists",

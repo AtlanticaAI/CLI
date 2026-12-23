@@ -75,7 +75,7 @@ echo "ⴰⵣⵓⵍ ⴼⵍⵍⴰⵡⵏ" | atlantica tifinagh --to all
 | `atlantica chat [prompt]` | Chat completion (positional or stdin, `--model`, `--citations`, `--stream`, `--review`, `--cold-start`) | Yes |
 | `atlantica batch <subcommand>` | Async OpenRouter batch jobs (`submit`, `list --status`, `get`, `results`, `cancel`, `delete`) | Yes |
 | `atlantica transcribe <file>` | Local audio transcription up to 25 MB (default `atlantica-asr-1.0`, `-l`, `-f text`; `--script` and `--dialect` for Tamazight, `--diarize` for Scribe v3) | Yes |
-| `atlantica speak [text]` | Text-to-speech (default native `atlantica-tts-1.0` / `salma`, `--optimize`, `--optimize-only`, `--diacritics`, `--response-format`, `-o path\|-`; the default `speech.<format>` is never overwritten without `--force`) | Yes |
+| `atlantica speak [text]` | Text-to-speech (default native `atlantica-tts-1.0` / `karim`, `--optimize`, `--optimize-only`, `--diacritics`, `--response-format`, `-o path\|-`; the default `speech.<format>` is never overwritten without `--force`) | Yes |
 | `atlantica tifinagh [text]` | Offline IRCAM Neo-Tifinagh / Latin / Arabic converter (`--to tifinagh\|latin\|arabic\|all`) | No |
 | `atlantica warmup [model]` | Pre-warm `atlantica-1.0`, `atlantica-asr-1.0`, `atlantica-tts-1.0` (or `--all`) | Yes |
 | `atlantica init` | Scaffold `.env.example` and OpenAI-SDK starter (`--lang ts\|js\|python`) | No |

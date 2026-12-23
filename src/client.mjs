@@ -448,7 +448,7 @@ export function ttsProvider(model) {
 
 /** Default voice for a TTS model; router models use their own default */
 export function defaultVoice(model) {
-  return { native: "salma", elevenlabs: DEFAULT_ELEVENLABS_VOICE }[ttsProvider(model)];
+  return { native: "karim", elevenlabs: DEFAULT_ELEVENLABS_VOICE }[ttsProvider(model)];
 }
 
 export async function prepareSpeechScript(
