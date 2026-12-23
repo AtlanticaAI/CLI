@@ -16,6 +16,9 @@ export interface AtlanticaHeaders {
   sovereignReview: string | null;
   ragPassages: number | null;
   citationsHeader: unknown;
+  scriptPrepared: string | null;
+  diacritics: string | null;
+  preparedScript: string | null;
 }
 
 export interface CostEstimateInput {
@@ -88,6 +91,14 @@ export declare function transcribeAudioFile(
 ): Promise<{ data: Record<string, unknown>; meta: AtlanticaHeaders }>;
 export declare function ttsProvider(model: string): "native" | "elevenlabs" | "router";
 export declare function defaultVoice(model: string): string | undefined;
+export declare function prepareSpeechScript(
+  runtime: AtlanticaRuntime,
+  options: {
+    input: string;
+    diacritics?: "targeted" | "light" | "none";
+    style?: string;
+  },
+): Promise<{ data: Record<string, unknown>; meta: AtlanticaHeaders }>;
 export declare function synthesizeSpeech(
   runtime: AtlanticaRuntime,
   options: {
@@ -97,6 +108,8 @@ export declare function synthesizeSpeech(
     speed?: number;
     instructions?: string;
     responseFormat?: string;
+    prepareScript?: boolean | "auto" | "llm";
+    diacritics?: "targeted" | "light" | "none";
   },
 ): Promise<{ audio: Uint8Array; contentType: string; meta: AtlanticaHeaders }>;
 export declare function createBatch(runtime: AtlanticaRuntime, options: CreateBatchOptions): Promise<Record<string, unknown>>;

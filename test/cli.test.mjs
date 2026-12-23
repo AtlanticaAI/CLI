@@ -107,6 +107,7 @@ describe("@atlantica/cli", () => {
   let origin;
   let tmpDir;
   let lastSpeechBody = null;
+  let lastPrepareBody = null;
   let lastBatchBody = null;
 
   before(async () => {
@@ -257,13 +258,41 @@ describe("@atlantica/cli", () => {
         return;
       }
 
+      if (url.pathname === "/v1/audio/speech/prepare" && req.method === "POST") {
+        lastPrepareBody = JSON.parse(rawBody.toString("utf8"));
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          "X-Atlantica-Script-Prepared": "llm",
+          "X-Atlantica-Diacritics": lastPrepareBody.diacritics || "targeted",
+        });
+        res.end(
+          JSON.stringify({
+            object: "audio.speech.prepare",
+            script: "السلام عليكم، مرحبا بيك ف مراكش.",
+            original: lastPrepareBody.input,
+            detected_script: "arabizi",
+            converted_from_arabizi: true,
+            diacritics: lastPrepareBody.diacritics || "targeted",
+            used_llm: true,
+            model: "atlantica-1.0",
+          }),
+        );
+        return;
+      }
+
       if (url.pathname === "/v1/audio/speech" && req.method === "POST") {
         lastSpeechBody = JSON.parse(rawBody.toString("utf8"));
-        res.writeHead(200, {
+        const headers = {
           "Content-Type": "audio/mpeg",
           "X-Atlantica-Route": "atlantica-native",
           "X-Atlantica-ZDR": "enforced",
-        });
+        };
+        if (lastSpeechBody.prepare_script) {
+          headers["X-Atlantica-Script-Prepared"] = "llm";
+          headers["X-Atlantica-Diacritics"] = lastSpeechBody.diacritics || "targeted";
+          headers["X-Atlantica-Prepared-Script"] = encodeURIComponent("السلام عليكم، مرحبا بيك ف مراكش.");
+        }
+        res.writeHead(200, headers);
         res.end(Buffer.from("ID3MOCKMP3AUDIOBYTES"));
         return;
       }
@@ -486,6 +515,41 @@ describe("@atlantica/cli", () => {
     assert.equal(lastSpeechBody.model, "atlantica-tts-1.0");
     assert.equal(tts.bytes, 20);
     assert.equal(fs.readFileSync(outMp3, "utf8"), "ID3MOCKMP3AUDIOBYTES");
+  });
+
+  it("supports speak --optimize, --optimize-only, and --diacritics", async () => {
+    const env = {
+      ATLANTICA_BASE_URL: `${origin}/v1`,
+      ATLANTICA_API_KEY: "atl_live_testkey_1234567890abcdef",
+    };
+
+    const rOptOnly = await runCli(
+      ["speak", "Salam, marhba bik f Marrakech", "--optimize-only", "--diacritics", "light", "--json"],
+      { env },
+    );
+    assert.equal(rOptOnly.code, 0);
+    const prep = JSON.parse(rOptOnly.stdout);
+    assert.equal(prep.script, "السلام عليكم، مرحبا بيك ف مراكش.");
+    assert.equal(lastPrepareBody.diacritics, "light");
+
+    const rOptText = await runCli(["speak", "Salam, marhba bik f Marrakech", "--optimize-only"], { env });
+    assert.equal(rOptText.code, 0);
+    assert.equal(rOptText.stdout.trim(), "السلام عليكم، مرحبا بيك ف مراكش.");
+
+    const optMp3 = path.join(tmpDir, "opt.mp3");
+    const rSpeakOpt = await runCli(
+      ["speak", "Salam, marhba bik f Marrakech", "--optimize", "-o", optMp3, "--json"],
+      { env },
+    );
+    assert.equal(rSpeakOpt.code, 0);
+    const ttsOpt = JSON.parse(rSpeakOpt.stdout);
+    assert.equal(lastSpeechBody.prepare_script, "llm");
+    assert.equal(lastSpeechBody.diacritics, "targeted");
+    assert.equal(ttsOpt.scriptPrepared, "llm");
+    assert.equal(ttsOpt.preparedScript, "السلام عليكم، مرحبا بيك ف مراكش.");
+
+    const rBad = await runCli(["speak", "Salam", "--diacritics", "heavy"], { env });
+    assert.equal(rBad.code, 2);
   });
 
   it("supports batch submit, list, get, results, cancel, and delete", async () => {
