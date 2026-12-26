@@ -170,6 +170,26 @@ export async function cmdEstimate(args, ctx) {
     );
   }
 
+  const basis = spec.price?.basis;
+  if (basis === "tokens" && (values.seconds !== undefined || values.chars !== undefined)) {
+    throw new CliError(
+      `Model '${modelId}' is priced by tokens; use --in and --out instead of --seconds or --chars.`,
+      { code: 2 },
+    );
+  }
+  if (basis === "minutes" && (values.in !== undefined || values.out !== undefined || values.chars !== undefined)) {
+    throw new CliError(
+      `Model '${modelId}' is priced by audio duration; use --seconds instead of --in, --out, or --chars.`,
+      { code: 2 },
+    );
+  }
+  if (basis === "chars" && (values.in !== undefined || values.out !== undefined || values.seconds !== undefined)) {
+    throw new CliError(
+      `Model '${modelId}' is priced by characters; use --chars instead of --in, --out, or --seconds.`,
+      { code: 2 },
+    );
+  }
+
   const est = estimateModelCost(spec, {
     inputTokens: parseNonNegNumber(values.in, "--in"),
     outputTokens: parseNonNegNumber(values.out, "--out"),
