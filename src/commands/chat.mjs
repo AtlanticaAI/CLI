@@ -59,12 +59,16 @@ export async function cmdChat(args, ctx) {
   if (values.system) messages.push({ role: "system", content: values.system });
   messages.push({ role: "user", content: prompt });
 
+  if (values.stream && ctx.json) {
+    throw new CliError("Cannot combine --stream with --json. Omit --stream for JSON output.", { code: 2 });
+  }
+
   const payload = {
     model: values.model,
     messages,
     use_rag: !values["no-rag"],
     return_citations: Boolean(values.citations || ctx.json),
-    stream: Boolean(values.stream && !ctx.json),
+    stream: Boolean(values.stream),
   };
 
   if (values["max-tokens"] !== undefined) {

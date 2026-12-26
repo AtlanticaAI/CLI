@@ -77,8 +77,18 @@ function extractGlobalFlags(rawArgs) {
   };
 
   let commandSeen = false;
+  let afterDoubleDash = false;
   for (let i = 0; i < rawArgs.length; i++) {
     const arg = rawArgs[i];
+    if (afterDoubleDash) {
+      rest.push(arg);
+      continue;
+    }
+    if (arg === "--") {
+      afterDoubleDash = true;
+      rest.push(arg);
+      continue;
+    }
     if (arg === "--json") {
       globals.json = true;
     } else if (arg === "--no-color") {
@@ -132,7 +142,7 @@ export async function runCli(rawArgs) {
   if (!handler) {
     const message = `Unknown command '${command}'. Run \`atlantica --help\` to see available commands.`;
     if (globals.json) {
-      printJson({ error: { message, code: 2 } });
+      printJson({ error: { message, code: 2, status: null, details: null } });
     } else {
       process.stderr.write(`Error: ${message}\n`);
     }
@@ -160,12 +170,14 @@ export async function runCli(rawArgs) {
     await handler(rest.slice(1), ctx);
     return 0;
   } catch (err) {
-    const exitCode = err instanceof CliError ? err.exitCode : 1;
+    const isParseArgsError = typeof err?.code === "string" && err.code.startsWith("ERR_PARSE_ARGS_");
+    const exitCode = err instanceof CliError ? err.exitCode : isParseArgsError ? 2 : 1;
     const message = err instanceof Error ? err.message : String(err);
     if (globals.json) {
       printJson({
         error: {
           message,
+          code: exitCode,
           status: err instanceof CliError ? err.status : null,
           details: err instanceof CliError ? err.details : null,
         },

@@ -73,7 +73,20 @@ async function fetchWithRetry(url, { timeoutMs, ...init } = {}, { maxRetries = 2
         await sleep(fallbackMs);
         continue;
       }
-      throw err;
+      if (err instanceof CliError) throw err;
+      const causeCode = err?.cause?.code || (err?.name === "TimeoutError" ? "TIMEOUT" : null);
+      const causeMsg = err?.cause?.message || err?.message || String(err);
+      const host = (() => {
+        try {
+          return new URL(url).host;
+        } catch {
+          return String(url);
+        }
+      })();
+      throw new CliError(
+        `Network error reaching ${host}${causeCode ? ` (${causeCode})` : ""}: ${causeMsg}`,
+        { code: 1, details: causeCode ? { code: causeCode } : null },
+      );
     }
     if ((res.status === 429 || (res.status === 503 && !billed)) && attempt < maxRetries) {
       const delayMs = parseRetryAfterMs(res.headers.get("retry-after"), fallbackMs);

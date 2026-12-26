@@ -2,12 +2,17 @@ import readline from "node:readline";
 import { parseArgs } from "node:util";
 import { clearConfigKey, maskApiKey, writeConfig } from "../config.mjs";
 import { CliError, assertCleanApiKey, fetchAccountViaMcp, fetchOpenAiModels, requireApiKey } from "../client.mjs";
-import { formatMad, printJson } from "../format.mjs";
+import { formatMad, printJson, readStdinText } from "../format.mjs";
 
 function promptSecret(promptText) {
   return new Promise((resolve, reject) => {
     if (!process.stdin.isTTY) {
-      reject(new CliError("Interactive login requires a TTY. Pass `--api-key <key>` or pipe via ATLANTICA_API_KEY."));
+      reject(
+        new CliError(
+          "Interactive login requires a TTY. Pass `--api-key <key>`, `--api-key-stdin`, or set ATLANTICA_API_KEY.",
+          { code: 2 },
+        ),
+      );
       return;
     }
     const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
@@ -49,6 +54,7 @@ export async function cmdLogin(args, ctx) {
     args,
     options: {
       "api-key": { type: "string", short: "k" },
+      "api-key-stdin": { type: "boolean", default: false },
       "no-verify": { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -58,9 +64,10 @@ export async function cmdLogin(args, ctx) {
   if (values.help) {
     process.stdout.write(
       [
-        "Usage: atlantica login [--api-key <key>] [--no-verify] [--json]",
+        "Usage: atlantica login [--api-key <key> | --api-key-stdin] [--no-verify] [--json]",
         "",
         "Save your Atlantica API key to ~/.config/atlantica/config.json (0600).",
+        "Reads --api-key, --api-key-stdin (or piped stdin), or ATLANTICA_API_KEY when non-interactive.",
         "Create an API key at https://atlantica.ma/console.",
       ].join("\n") + "\n",
     );
@@ -68,6 +75,15 @@ export async function cmdLogin(args, ctx) {
   }
 
   let key = (values["api-key"] || ctx.globalApiKey || "").trim();
+  if (!key && values["api-key-stdin"]) {
+    key = (await readStdinText()).trim();
+  }
+  if (!key && !process.stdin.isTTY) {
+    key = (await readStdinText()).trim() || (process.env.ATLANTICA_API_KEY || "").trim();
+  }
+  if (!key && process.env.ATLANTICA_API_KEY) {
+    key = process.env.ATLANTICA_API_KEY.trim();
+  }
   if (!key) {
     process.stderr.write("Get an API key at https://atlantica.ma/console\n");
     key = await promptSecret("Atlantica API key (atl_live_...): ");

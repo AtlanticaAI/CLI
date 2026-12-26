@@ -392,5 +392,74 @@ describe("@atlantica/cli regressions", () => {
       });
       assert.deepEqual(r, { code: 0, stderr: "" });
     });
+
+    it("fails fast with exit code 2 on open non-TTY stdin with no prompt", async () => {
+      const started = Date.now();
+      const r = await new Promise((resolve) => {
+        const child = spawn(process.execPath, [...RUNTIME_ARGS, BIN, "tifinagh"], {
+          stdio: ["pipe", "pipe", "pipe"],
+          env: { ...process.env, ATLANTICA_API_KEY: "" },
+        });
+        // Keep stdin open on purpose to simulate a script/agent runner
+        let stderr = "";
+        child.stderr.on("data", (d) => (stderr += d));
+        child.on("close", (code) => resolve({ code, stderr, elapsed: Date.now() - started }));
+      });
+      assert.equal(r.code, 2);
+      assert.ok(r.elapsed < 3000, `expected fast exit, took ${r.elapsed}ms`);
+    });
+
+    it("stops parsing global flags after -- terminator", async () => {
+      const r = await run(["tifinagh", "--to", "latin", "--", "--json"]);
+      assert.equal(r.code, 0);
+      assert.equal(r.stdout.trim(), "--json");
+    });
+
+    it("returns exit code 2 and unified JSON error shape for unknown flags", async () => {
+      const r = await run(["models", "--definitely-not-a-flag", "--json"]);
+      assert.equal(r.code, 2);
+      const parsed = JSON.parse(r.stdout);
+      assert.equal(parsed.error.code, 2);
+      assert.equal(parsed.error.status, null);
+      assert.ok(typeof parsed.error.message === "string" && parsed.error.message.length > 0);
+    });
+
+    it("rejects --stream combined with --json on chat with exit code 2", async () => {
+      const r = await run(["chat", "hello", "--stream", "--json"], { env: { ATLANTICA_API_KEY: "atl_live_test" } });
+      assert.equal(r.code, 2);
+      const parsed = JSON.parse(r.stdout);
+      assert.equal(parsed.error.code, 2);
+      assert.match(parsed.error.message, /Cannot combine --stream with --json/);
+    });
+
+    it("rejects mismatched unit flags on estimate with exit code 2", async () => {
+      respond = (_req, res) =>
+        json(res, 200, {
+          models: [{ id: "atlantica-1.0", kind: "chat", lab: "atlantica", provider: "atlantica", price: { basis: "tokens", in: 2, out: 6 } }],
+        });
+      const r = await run(["estimate", "atlantica-1.0", "--seconds", "60", "--json"]);
+      assert.equal(r.code, 2);
+      const parsed = JSON.parse(r.stdout);
+      assert.equal(parsed.error.code, 2);
+      assert.match(parsed.error.message, /priced by tokens/);
+    });
+
+    it("allows login to read ATLANTICA_API_KEY non-interactively with --no-verify", async () => {
+      const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "atl-cli-login-"));
+      try {
+        const r = await run(["login", "--no-verify", "--json"], {
+          env: {
+            ATLANTICA_API_KEY: "atl_live_env_secret_123456",
+            XDG_CONFIG_HOME: tmpHome,
+            HOME: tmpHome,
+          },
+        });
+        assert.equal(r.code, 0, r.stderr || r.stdout);
+        const parsed = JSON.parse(r.stdout);
+        assert.equal(parsed.saved, true);
+      } finally {
+        fs.rmSync(tmpHome, { recursive: true, force: true });
+      }
+    });
   });
 });

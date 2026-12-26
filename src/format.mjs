@@ -38,13 +38,58 @@ export function printJson(data) {
   process.stdout.write(JSON.stringify(data, null, 2) + "\n");
 }
 
-export async function readStdinText() {
+export async function readStdinText({ idleTimeoutMs = 250 } = {}) {
   if (process.stdin.isTTY) return "";
-  const chunks = [];
-  for await (const chunk of process.stdin) {
-    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
-  }
-  return Buffer.concat(chunks).toString("utf8");
+  if (process.stdin.readableEnded) return "";
+  return await new Promise((resolve, reject) => {
+    const chunks = [];
+    let gotData = false;
+    let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      process.stdin.off("data", onData);
+      process.stdin.off("end", onEnd);
+      process.stdin.off("error", onError);
+    };
+
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+
+    const onData = (chunk) => {
+      gotData = true;
+      clearTimeout(timer);
+      chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+    };
+
+    const onEnd = () => {
+      finish(Buffer.concat(chunks).toString("utf8"));
+    };
+
+    const onError = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const timer = setTimeout(() => {
+      if (!gotData) {
+        process.stdin.pause();
+        finish("");
+      }
+    }, idleTimeoutMs);
+    timer.unref?.();
+
+    process.stdin.on("data", onData);
+    process.stdin.on("end", onEnd);
+    process.stdin.on("error", onError);
+    process.stdin.resume();
+  });
 }
 
 export function formatMad(value) {
