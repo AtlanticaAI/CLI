@@ -19,6 +19,15 @@ const MOCK_CATALOG = {
   updatedAt: "2026-12-20T03:17:19.837Z",
   models: [
     {
+      id: "atlantica-1.5",
+      name: "Atlantica 1.5",
+      lab: "atlantica",
+      kind: "chat",
+      provider: "native",
+      zdr: true,
+      price: { basis: "tokens", in: 3, out: 10 },
+    },
+    {
       id: "atlantica-1.0",
       name: "Atlantica 1.0",
       lab: "atlantica",
@@ -123,9 +132,9 @@ describe("@atlantica/cli", () => {
         res.end(
           JSON.stringify({
             status: "ok",
-            release: "Atlantica 1.0",
+            release: "Atlantica 1.5",
             models: {
-              chat: "atlantica-1.0",
+              chat: "atlantica-1.5",
               asrd: "atlantica-asrd-1.0",
               asrt: "atlantica-asrt-1.0",
               ttsd: "atlantica-ttsd-1.0",
@@ -185,7 +194,7 @@ describe("@atlantica/cli", () => {
           return;
         }
         const m = url.searchParams.get("model");
-        const ready = m === "atlantica-1.0";
+        const ready = m === "atlantica-1.5";
         res.writeHead(ready ? 200 : 202, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ status: ready ? "ready" : "warming_up" }));
         return;
@@ -274,7 +283,7 @@ describe("@atlantica/cli", () => {
             converted_from_arabizi: true,
             diacritics: lastPrepareBody.diacritics || "targeted",
             used_llm: true,
-            model: "atlantica-1.0",
+            model: "atlantica-1.5",
           }),
         );
         return;
@@ -393,8 +402,11 @@ describe("@atlantica/cli", () => {
     });
     assert.equal(r1.code, 0);
     const d1 = JSON.parse(r1.stdout);
-    assert.equal(d1.count, 1);
-    assert.equal(d1.models[0].id, "atlantica-1.0");
+    assert.equal(d1.count, 2);
+    assert.deepEqual(
+      d1.models.map((m) => m.id),
+      ["atlantica-1.5", "atlantica-1.0"],
+    );
 
     const r2 = await runCli(["models", "--voices"], {
       env: { ATLANTICA_SITE_URL: origin },
@@ -406,11 +418,17 @@ describe("@atlantica/cli", () => {
   });
 
   it("estimates MAD costs with 10s audio minimum and per-100K-char TTS pricing", async () => {
-    const rChat = await runCli(["estimate", "atlantica-1.0", "--in", "100000", "--out", "50000", "--json"], {
+    const rChat = await runCli(["estimate", "atlantica-1.5", "--in", "100000", "--out", "50000", "--json"], {
       env: { ATLANTICA_SITE_URL: origin },
     });
     assert.equal(rChat.code, 0);
     assert.equal(JSON.parse(rChat.stdout).estimatedMad, 0.8);
+
+    const rChatLegacy = await runCli(["estimate", "atlantica-1.0", "--in", "100000", "--out", "50000", "--json"], {
+      env: { ATLANTICA_SITE_URL: origin },
+    });
+    assert.equal(rChatLegacy.code, 0);
+    assert.equal(JSON.parse(rChatLegacy.stdout).estimatedMad, 0.8);
 
     const rStt = await runCli(["estimate", "atlantica-asr-1.0", "--seconds", "5", "--json"], {
       env: { ATLANTICA_SITE_URL: origin },
@@ -476,10 +494,15 @@ describe("@atlantica/cli", () => {
     const r1 = await runCli(["chat", "Chno kaygol lfasl 5?", "--citations", "--json"], { env });
     assert.equal(r1.code, 0);
     const d1 = JSON.parse(r1.stdout);
+    assert.equal(d1.model, "atlantica-1.5");
     assert.match(d1.reply, /Lfasl 5/);
     assert.equal(d1.citations.length, 1);
     assert.equal(d1.route, "atlantica-native");
     assert.equal(d1.zdr, "enforced");
+
+    const r1Legacy = await runCli(["chat", "Chno kaygol lfasl 5?", "--model", "atlantica-1.0", "--json"], { env });
+    assert.equal(r1Legacy.code, 0);
+    assert.equal(JSON.parse(r1Legacy.stdout).model, "atlantica-1.0");
 
     const r2 = await runCli(["chat", "--model", "atlantica-auto", "--stream"], {
       env,
@@ -592,18 +615,30 @@ describe("@atlantica/cli", () => {
     assert.equal(JSON.parse(del.stdout).deleted, true);
   });
 
-  it("pre-warms the 3 canonical native models and scaffolds init files", async () => {
+  it("pre-warms the canonical native models and scaffolds init files", async () => {
     const env = {
       ATLANTICA_BASE_URL: `${origin}/v1`,
       ATLANTICA_API_KEY: "atl_live_testkey_1234567890abcdef",
     };
+
+    const rWarmDefault = await runCli(["warmup", "--json"], { env });
+    assert.equal(rWarmDefault.code, 0);
+    const warmDefault = JSON.parse(rWarmDefault.stdout);
+    assert.equal(warmDefault.model, "atlantica-1.5");
+    assert.equal(warmDefault.status, "ready");
+
+    const rWarmLegacy = await runCli(["warmup", "atlantica-1.0", "--json"], { env });
+    assert.equal(rWarmLegacy.code, 0);
+    const warmLegacy = JSON.parse(rWarmLegacy.stdout);
+    assert.equal(warmLegacy.model, "atlantica-1.0");
+    assert.equal(warmLegacy.status, "warming_up");
 
     const rWarm = await runCli(["warmup", "--all", "--json"], { env });
     assert.equal(rWarm.code, 0);
     const warm = JSON.parse(rWarm.stdout);
     assert.deepEqual(
       warm.results.map((r) => r.model),
-      ["atlantica-1.0", "atlantica-asr-1.0", "atlantica-tts-1.0"],
+      ["atlantica-1.5", "atlantica-1.0", "atlantica-asr-1.0", "atlantica-tts-1.0"],
     );
     assert.equal(warm.results[0].status, "ready");
     assert.equal(warm.results[1].status, "warming_up");
@@ -612,6 +647,8 @@ describe("@atlantica/cli", () => {
     const rInit = await runCli(["init", "--lang", "ts", "--dir", projDir, "--json"]);
     assert.equal(rInit.code, 0);
     assert.equal(fs.existsSync(path.join(projDir, ".env.example")), true);
-    assert.equal(fs.existsSync(path.join(projDir, "atlantica.ts")), true);
+    const starterPath = path.join(projDir, "atlantica.ts");
+    assert.equal(fs.existsSync(starterPath), true);
+    assert.match(fs.readFileSync(starterPath, "utf8"), /model: "atlantica-1\.5"/);
   });
 });
