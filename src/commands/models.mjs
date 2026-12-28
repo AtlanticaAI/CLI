@@ -148,7 +148,7 @@ export async function cmdEstimate(args, ctx) {
         "      --json              Output JSON",
         "",
         "Examples:",
-        "  atlantica estimate atlantica-1.0 --in 100000 --out 50000",
+        "  atlantica estimate atlantica-1.5 --in 100000 --out 50000",
         "  atlantica estimate atlantica-asr-1.0 --seconds 90",
         "  atlantica estimate atlantica-tts-1.0 --chars 1000",
       ].join("\n") + "\n",

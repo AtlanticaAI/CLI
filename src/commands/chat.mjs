@@ -6,7 +6,7 @@ export async function cmdChat(args, ctx) {
   const { values, positionals } = parseArgs({
     args,
     options: {
-      model: { type: "string", short: "m", default: "atlantica-1.0" },
+      model: { type: "string", short: "m", default: "atlantica-1.5" },
       system: { type: "string", short: "s" },
       "max-tokens": { type: "string" },
       temp: { type: "string" },
@@ -25,10 +25,10 @@ export async function cmdChat(args, ctx) {
       [
         "Usage: atlantica chat [prompt] [options]",
         "",
-        "Send a prompt (positional or via stdin) to Atlantica 1.0 or any Router model.",
+        "Send a prompt (positional or via stdin) to Atlantica 1.5 or any Router model.",
         "",
         "Options:",
-        "  -m, --model <id>              Model ID (default: atlantica-1.0)",
+        "  -m, --model <id>              Model ID (default: atlantica-1.5)",
         "  -s, --system <text>           Optional system instructions",
         "      --max-tokens <n>          Maximum completion tokens",
         "      --temp <0..2>             Sampling temperature",
