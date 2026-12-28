@@ -46,8 +46,17 @@ const MOCK_CATALOG = {
       price: { basis: "tokens", in: 1.5, out: 4.5 },
     },
     {
+      id: "atlantica-asr-1.5",
+      name: "Atlantica ASR 1.5",
+      lab: "atlantica",
+      kind: "stt",
+      provider: "native",
+      zdr: true,
+      price: { basis: "minutes", unit: 8 },
+    },
+    {
       id: "atlantica-asr-1.0",
-      name: "Atlantica ASR",
+      name: "Atlantica ASR 1.0",
       lab: "atlantica",
       kind: "stt",
       provider: "native",
@@ -408,6 +417,17 @@ describe("@atlantica/cli", () => {
       ["atlantica-1.5", "atlantica-1.0"],
     );
 
+    const rSttList = await runCli(["models", "-k", "stt", "--zdr", "--json"], {
+      env: { ATLANTICA_SITE_URL: origin },
+    });
+    assert.equal(rSttList.code, 0);
+    const dSttList = JSON.parse(rSttList.stdout);
+    assert.equal(dSttList.count, 2);
+    assert.deepEqual(
+      dSttList.models.map((m) => m.id),
+      ["atlantica-asr-1.5", "atlantica-asr-1.0"],
+    );
+
     const r2 = await runCli(["models", "--voices"], {
       env: { ATLANTICA_SITE_URL: origin },
     });
@@ -430,12 +450,18 @@ describe("@atlantica/cli", () => {
     assert.equal(rChatLegacy.code, 0);
     assert.equal(JSON.parse(rChatLegacy.stdout).estimatedMad, 0.8);
 
-    const rStt = await runCli(["estimate", "atlantica-asr-1.0", "--seconds", "5", "--json"], {
+    const rStt = await runCli(["estimate", "atlantica-asr-1.5", "--seconds", "5", "--json"], {
       env: { ATLANTICA_SITE_URL: origin },
     });
     assert.equal(rStt.code, 0);
     const sttData = JSON.parse(rStt.stdout);
     assert.equal(sttData.breakdown.billedSeconds, 10);
+
+    const rSttLegacy = await runCli(["estimate", "atlantica-asr-1.0", "--seconds", "5", "--json"], {
+      env: { ATLANTICA_SITE_URL: origin },
+    });
+    assert.equal(rSttLegacy.code, 0);
+    assert.equal(JSON.parse(rSttLegacy.stdout).breakdown.billedSeconds, 10);
 
     const rNativeTts = await runCli(["estimate", "atlantica-tts-1.0", "--chars", "1000", "--json"], {
       env: { ATLANTICA_SITE_URL: origin },
@@ -520,6 +546,18 @@ describe("@atlantica/cli", () => {
     };
     const wavPath = path.join(tmpDir, "clip.wav");
     fs.writeFileSync(wavPath, Buffer.from("RIFF0000WAVEfmt "));
+
+    const rSttDefault = await runCli(["transcribe", wavPath, "--json"], { env });
+    assert.equal(rSttDefault.code, 0);
+    const sttDefault = JSON.parse(rSttDefault.stdout);
+    assert.equal(sttDefault.model, "atlantica-asr-1.5");
+    assert.equal(sttDefault.text, "السلام عليكم لاباس");
+
+    const rSttLegacy = await runCli(["transcribe", wavPath, "--model", "atlantica-asr-1.0", "--json"], { env });
+    assert.equal(rSttLegacy.code, 0);
+    const sttLegacy = JSON.parse(rSttLegacy.stdout);
+    assert.equal(sttLegacy.model, "atlantica-asr-1.0");
+    assert.equal(sttLegacy.text, "السلام عليكم لاباس");
 
     const rStt = await runCli(
       ["transcribe", wavPath, "--model", "atlantica-asrt-1.0", "--format", "verbose_json", "--json"],
@@ -633,12 +671,24 @@ describe("@atlantica/cli", () => {
     assert.equal(warmLegacy.model, "atlantica-1.0");
     assert.equal(warmLegacy.status, "warming_up");
 
+    const rWarmAsr = await runCli(["warmup", "atlantica-asr-1.5", "--json"], { env });
+    assert.equal(rWarmAsr.code, 0);
+    const warmAsr = JSON.parse(rWarmAsr.stdout);
+    assert.equal(warmAsr.model, "atlantica-asr-1.5");
+    assert.equal(warmAsr.status, "warming_up");
+
+    const rWarmAsrLegacy = await runCli(["warmup", "atlantica-asr-1.0", "--json"], { env });
+    assert.equal(rWarmAsrLegacy.code, 0);
+    const warmAsrLegacy = JSON.parse(rWarmAsrLegacy.stdout);
+    assert.equal(warmAsrLegacy.model, "atlantica-asr-1.0");
+    assert.equal(warmAsrLegacy.status, "warming_up");
+
     const rWarm = await runCli(["warmup", "--all", "--json"], { env });
     assert.equal(rWarm.code, 0);
     const warm = JSON.parse(rWarm.stdout);
     assert.deepEqual(
       warm.results.map((r) => r.model),
-      ["atlantica-1.5", "atlantica-1.0", "atlantica-asr-1.0", "atlantica-tts-1.0"],
+      ["atlantica-1.5", "atlantica-1.0", "atlantica-asr-1.5", "atlantica-asr-1.0", "atlantica-tts-1.0"],
     );
     assert.equal(warm.results[0].status, "ready");
     assert.equal(warm.results[1].status, "warming_up");

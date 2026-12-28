@@ -74,10 +74,10 @@ echo "ⴰⵣⵓⵍ ⴼⵍⵍⴰⵡⵏ" | atlantica tifinagh --to all
 | `atlantica estimate <model>` | Estimate MAD cost for tokens (`--in`, `--out`), STT (`--seconds`), or TTS (`--chars`, per 100K chars) | No |
 | `atlantica chat [prompt]` | Chat completion (default `atlantica-1.5`, positional or stdin, `--model`, `--citations`, `--stream`, `--review`, `--cold-start`) | Yes |
 | `atlantica batch <subcommand>` | Async OpenRouter batch jobs (`submit`, `list --status`, `get`, `results`, `cancel`, `delete`) | Yes |
-| `atlantica transcribe <file>` | Local audio transcription up to 25 MB (default `atlantica-asr-1.0`, `-l`, `-f text`; `--script` and `--dialect` for Tamazight, `--diarize` for Scribe v3) | Yes |
+| `atlantica transcribe <file>` | Local audio transcription up to 25 MB (default `atlantica-asr-1.5`, `-l`, `-f text`; `--script` and `--dialect` for Tamazight, `--diarize` for Scribe v3) | Yes |
 | `atlantica speak [text]` | Text-to-speech (default native `atlantica-tts-1.0` / `karim`, `--optimize`, `--optimize-only`, `--diacritics`, `--response-format`, `-o path\|-`; the default `speech.<format>` is never overwritten without `--force`) | Yes |
 | `atlantica tifinagh [text]` | Offline IRCAM Neo-Tifinagh / Latin / Arabic converter (`--to tifinagh\|latin\|arabic\|all`) | No |
-| `atlantica warmup [model]` | Pre-warm `atlantica-1.5`, `atlantica-1.0`, `atlantica-asr-1.0`, `atlantica-tts-1.0` (or `--all`) | Yes |
+| `atlantica warmup [model]` | Pre-warm `atlantica-1.5`, `atlantica-1.0`, `atlantica-asr-1.5`, `atlantica-asr-1.0`, `atlantica-tts-1.0` (or `--all`) | Yes |
 | `atlantica init` | Scaffold `.env.example` and OpenAI-SDK starter (`--lang ts\|js\|python`) | No |
 
 ## Retries and exit codes
@@ -89,7 +89,7 @@ echo "ⴰⵣⵓⵍ ⴼⵍⵍⴰⵡⵏ" | atlantica tifinagh --to all
 
 ## Data Retention
 
-- **Native Atlantica models** (`atlantica-1.5`, `atlantica-1.0`, `atlantica-asr-1.0`, `atlantica-tts-1.0`): zero data retention (`X-Atlantica-ZDR: enforced`).
+- **Native Atlantica models** (`atlantica-1.5`, `atlantica-1.0`, `atlantica-asr-1.5`, `atlantica-asr-1.0`, `atlantica-tts-1.0`): zero data retention (`X-Atlantica-ZDR: enforced`).
 - **Router models** (OpenRouter chat/batch & ElevenLabs voice): standard provider retention (`X-Atlantica-ZDR: standard`, with data collection denied on OpenRouter).
 
 ## Global Flags & Environment Variables
