@@ -2,7 +2,13 @@ import { parseArgs } from "node:util";
 import { CliError, warmupModel } from "../client.mjs";
 import { printJson } from "../format.mjs";
 
-const CANONICAL_MODELS = ["atlantica-1.5", "atlantica-1.0", "atlantica-asr-1.0", "atlantica-tts-1.0"];
+const CANONICAL_MODELS = [
+  "atlantica-1.5",
+  "atlantica-1.0",
+  "atlantica-asr-1.5",
+  "atlantica-asr-1.0",
+  "atlantica-tts-1.0",
+];
 const NATIVE_MODELS = [
   ...CANONICAL_MODELS,
   "atlantica-asrd-1.0",
@@ -31,6 +37,7 @@ export async function cmdWarmup(args, ctx) {
         "Examples:",
         "  atlantica warmup",
         "  atlantica warmup atlantica-1.0",
+        "  atlantica warmup atlantica-asr-1.5",
         "  atlantica warmup atlantica-asr-1.0",
         "  atlantica warmup atlantica-tts-1.0",
         "  atlantica warmup --all",

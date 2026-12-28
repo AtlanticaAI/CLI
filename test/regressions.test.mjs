@@ -277,6 +277,8 @@ describe("@atlantica/cli regressions", () => {
         ["--script", "latin", "--language", "ary", "--dialect", "shi"],
         ["--script", "latin", "-m", "scribe_v3", "--language", "zgh"],
         ["--diarize"],
+        ["--diarize", "-m", "atlantica-asr-1.5"],
+        ["--diarize", "-m", "atlantica-asr-1.0"],
       ]) {
         assert.equal((await run(["transcribe", file, ...args])).code, 2, args.join(" "));
       }
@@ -284,6 +286,8 @@ describe("@atlantica/cli regressions", () => {
       for (const args of [
         ["--script", "latin", "--language", "zgh"],
         ["--dialect", "shi"],
+        ["--script", "latin", "--language", "zgh", "-m", "atlantica-asr-1.0"],
+        ["--dialect", "shi", "-m", "atlantica-asr-1.0"],
         ["--script", "arabic", "-m", "atlantica-asrt-1.0"],
         ["--diarize", "-m", "scribe_v3"],
       ]) {

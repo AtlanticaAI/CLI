@@ -21,7 +21,7 @@ const TAMAZIGHT_LANGUAGES = new Set([
 function usesTamazightModel(model, language, dialect) {
   const id = model.trim().toLowerCase();
   if (/^(atlantica-)?asrt(-1\.0)?$/.test(id)) return true;
-  if (!/^(atlantica[-/])?asr(-1\.0)?$/.test(id)) return false;
+  if (!/^(atlantica[-/])?asr(-1\.[05])?$/.test(id)) return false;
   return TAMAZIGHT_LANGUAGES.has((language || dialect || "").trim().toLowerCase());
 }
 
@@ -33,7 +33,7 @@ function rejectIgnoredTranscribeOptions(values) {
       { code: 2 },
     );
   }
-  if (values.diarize && /^(atlantica[-/])?asr[dt]?(-1\.0)?$/i.test(values.model.trim())) {
+  if (values.diarize && /^(atlantica[-/])?asr[dt]?(-1\.[05])?$/i.test(values.model.trim())) {
     throw new CliError("--diarize is not supported by Atlantica ASR. Use --model scribe_v3.", { code: 2 });
   }
 }
@@ -42,7 +42,7 @@ export async function cmdTranscribe(args, ctx) {
   const { values, positionals } = parseArgs({
     args,
     options: {
-      model: { type: "string", short: "m", default: "atlantica-asr-1.0" },
+      model: { type: "string", short: "m", default: "atlantica-asr-1.5" },
       language: { type: "string", short: "l" },
       script: { type: "string" },
       dialect: { type: "string" },
@@ -61,8 +61,8 @@ export async function cmdTranscribe(args, ctx) {
         "Transcribe a local audio file (up to 25 MB: wav, mp3, ogg, m4a, webm, flac).",
         "",
         "Options:",
-        "  -m, --model <id>            STT model (default: atlantica-asr-1.0)",
-        "                              Also: atlantica-asrd-1.0, atlantica-asrt-1.0, scribe_v3",
+        "  -m, --model <id>            STT model (default: atlantica-asr-1.5)",
+        "                              Also: atlantica-asr-1.0, atlantica-asrd-1.0, atlantica-asrt-1.0, scribe_v3",
         "  -l, --language <code>       Optional language hint (e.g. ary, ar, fr, zgh)",
         "      --script <script>       Tamazight output script: latin, tifinagh, arabic",
         "                              (needs a Tamazight --language, or atlantica-asrt-1.0)",

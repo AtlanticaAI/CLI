@@ -398,7 +398,7 @@ const MIME_BY_EXT = {
 export async function transcribeAudioFile(
   runtime,
   filePath,
-  { model = "atlantica-asr-1.0", language, script, dialect, diarize, responseFormat = "json" } = {},
+  { model = "atlantica-asr-1.5", language, script, dialect, diarize, responseFormat = "json" } = {},
 ) {
   const key = requireApiKey(runtime);
   const resolved = path.resolve(filePath);

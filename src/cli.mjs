@@ -46,7 +46,7 @@ function printMainHelp() {
       "  estimate <model>            Estimate MAD cost for chat tokens, STT seconds, or TTS chars",
       "  chat [prompt]               Chat with Atlantica 1.5 or any Router model (supports --stream, --citations)",
       "  batch <subcommand>          Submit and manage async batch jobs (50% off sync pricing)",
-      "  transcribe <file>           Transcribe local audio up to 25 MB (atlantica-asr-1.0, Scribe v3)",
+      "  transcribe <file>           Transcribe local audio up to 25 MB (atlantica-asr-1.5, Scribe v3)",
       "  speak [text]                Synthesize speech (default: native atlantica-tts-1.0, or ElevenLabs)",
       "  tifinagh [text]             Offline deterministic Tamazight script converter (Tifinagh/Latin/Arabic)",
       "  warmup [model]              Pre-warm a native Atlantica model container",
