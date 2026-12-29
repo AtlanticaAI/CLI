@@ -15,9 +15,7 @@ export async function cmdModels(args, ctx) {
     args,
     options: {
       kind: { type: "string", short: "k" },
-      lab: { type: "string", short: "l" },
       search: { type: "string", short: "s" },
-      zdr: { type: "boolean", default: false },
       voices: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -29,14 +27,12 @@ export async function cmdModels(args, ctx) {
       [
         "Usage: atlantica models [options]",
         "",
-        "List live Atlantica & Router models with MAD prices and ZDR flags.",
+        "List live Atlantica models with MAD prices.",
         "",
         "Options:",
         "  -k, --kind <chat|stt|tts>   Filter by model kind",
-        "  -l, --lab <name>            Filter by lab (e.g. atlantica, openai, anthropic, elevenlabs)",
         "  -s, --search <query>        Search by model ID or name",
-        "      --zdr                   Only show zero-data-retention models",
-        "      --voices                Show TTS models and their available voices",
+        "      --voices                Show TTS models and their voices",
         "      --json                  Output raw JSON",
       ].join("\n") + "\n",
     );
@@ -53,20 +49,12 @@ export async function cmdModels(args, ctx) {
     }
     models = models.filter((m) => m.kind === kindFilter);
   }
-  if (values.lab) {
-    const lab = values.lab.toLowerCase();
-    models = models.filter((m) => String(m.lab || "").toLowerCase() === lab);
-  }
-  if (values.zdr) {
-    models = models.filter((m) => Boolean(m.zdr));
-  }
   if (values.search) {
     const q = values.search.toLowerCase();
     models = models.filter(
       (m) =>
         String(m.id || "").toLowerCase().includes(q) ||
-        String(m.name || "").toLowerCase().includes(q) ||
-        String(m.lab || "").toLowerCase().includes(q),
+        String(m.name || "").toLowerCase().includes(q),
     );
   }
 
@@ -88,23 +76,21 @@ export async function cmdModels(args, ctx) {
   if (values.voices) {
     const rows = models.map((m) => [
       m.id,
-      m.provider,
       formatPriceCell(m.price),
       m.zdr ? green("ZDR") : yellow("standard"),
       Array.isArray(m.voices) && m.voices.length
         ? m.voices.map((v) => v.name || v.id).join(", ")
         : "-",
     ]);
-    process.stdout.write(renderTable(["MODEL", "PROVIDER", "PRICE (MAD)", "RETENTION", "VOICES"], rows) + "\n");
+    process.stdout.write(renderTable(["MODEL", "PRICE (MAD)", "RETENTION", "VOICES"], rows) + "\n");
   } else {
     const rows = models.map((m) => [
       m.id,
       m.kind,
-      m.lab,
       formatPriceCell(m.price),
       m.zdr ? green("ZDR") : yellow("standard"),
     ]);
-    process.stdout.write(renderTable(["MODEL", "KIND", "LAB", "PRICE (MAD)", "RETENTION"], rows) + "\n");
+    process.stdout.write(renderTable(["MODEL", "KIND", "PRICE (MAD)", "RETENTION"], rows) + "\n");
   }
   process.stdout.write(
     dim(`\n${models.length} model(s) | Updated: ${catalog.updatedAt || "live"}\n`),
@@ -143,7 +129,7 @@ export async function cmdEstimate(args, ctx) {
         "Options:",
         "      --in <tokens>       Input tokens (for chat models)",
         "      --out <tokens>      Output tokens (for chat models)",
-        "  -s, --seconds <sec>     Audio duration in seconds (for STT; 10s min on native/ElevenLabs)",
+        "  -s, --seconds <sec>     Audio duration in seconds (for STT; 10s minimum)",
         "  -c, --chars <count>     Character count (for TTS models)",
         "      --json              Output JSON",
         "",

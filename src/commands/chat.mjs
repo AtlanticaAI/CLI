@@ -12,7 +12,6 @@ export async function cmdChat(args, ctx) {
       temp: { type: "string" },
       "no-rag": { type: "boolean", default: false },
       citations: { type: "boolean", default: false },
-      review: { type: "string" },
       "cold-start": { type: "string" },
       stream: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
@@ -25,23 +24,22 @@ export async function cmdChat(args, ctx) {
       [
         "Usage: atlantica chat [prompt] [options]",
         "",
-        "Send a prompt (positional or via stdin) to Atlantica 1.5 or any Router model.",
+        "Send a prompt (positional or via stdin) to Atlantica 1.5 (default) or Atlantica 1.0.",
         "",
         "Options:",
-        "  -m, --model <id>              Model ID (default: atlantica-1.5)",
+        "  -m, --model <id>              atlantica-1.5 (default) or atlantica-1.0",
         "  -s, --system <text>           Optional system instructions",
         "      --max-tokens <n>          Maximum completion tokens",
         "      --temp <0..2>             Sampling temperature",
         "      --no-rag                  Disable Moroccan RAG source retrieval",
         "      --citations               Request and print structured Moroccan citations",
-        "      --review <review|direct>  Sovereign review mode for routed models",
         "      --cold-start <mode>       Cold start mode: wait (default), fallback, status",
         "      --stream                  Stream tokens as they arrive",
         "      --json                    Output structured JSON",
         "",
         "Examples:",
         '  atlantica chat "Chno kaygol lfasl 5 men dostour 2011?" --citations',
-        '  echo "Explain this in Darija" | atlantica chat --model deepseek/deepseek-v4.1-flash-1214 --stream',
+        '  echo "Explain this in Darija" | atlantica chat --model atlantica-1.0 --stream',
       ].join("\n") + "\n",
     );
     return;
@@ -80,12 +78,6 @@ export async function cmdChat(args, ctx) {
     const t = Number(values.temp);
     if (!Number.isFinite(t) || t < 0 || t > 2) throw new CliError("Invalid --temp value (expected 0..2).", { code: 2 });
     payload.temperature = t;
-  }
-  if (values.review) {
-    if (!["review", "direct"].includes(values.review)) {
-      throw new CliError("Invalid --review value (expected 'review' or 'direct').", { code: 2 });
-    }
-    payload.sovereign_review_mode = values.review;
   }
   if (values["cold-start"]) {
     if (!["wait", "fallback", "status"].includes(values["cold-start"])) {
@@ -127,11 +119,8 @@ export async function cmdChat(args, ctx) {
       usage: data?.usage ?? null,
       citations,
       route: meta.route,
-      routedModel: meta.routedModel,
-      routeMode: meta.routeMode,
       backend: meta.backend,
       zdr: meta.zdr,
-      sovereignReview: meta.sovereignReview,
       ragPassages: meta.ragPassages,
     });
     return;
@@ -141,12 +130,6 @@ export async function cmdChat(args, ctx) {
     if (streamedAny && !reply.endsWith("\n")) process.stdout.write("\n");
   } else {
     process.stdout.write(reply + (reply.endsWith("\n") ? "" : "\n"));
-  }
-
-  if (meta.routedModel && meta.routedModel !== values.model) {
-    process.stderr.write(
-      ctx.style.dim(`Routed to: ${meta.routedModel}${meta.routeMode ? ` (${meta.routeMode})` : ""}\n`),
-    );
   }
 
   if (values.citations && citations.length > 0) {
