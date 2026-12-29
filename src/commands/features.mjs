@@ -22,7 +22,7 @@ export async function cmdFeatures(args, ctx) {
       [
         "Usage: atlantica features [list | enable <key...> | disable <key...>]",
         "",
-        "List or toggle Cloudflare and Modal capabilities on your account.",
+        "List or toggle extra capabilities on your account.",
         "Available keys: rag, web_search, web_fetch, browser_rendering, doc_convert, embeddings, vision, sandbox",
         "",
         "Examples:",
@@ -45,7 +45,7 @@ export async function cmdFeatures(args, ctx) {
     for (const item of items) {
       const state = item.enabled ? "ON " : "OFF";
       const price = item.pricing?.unit === "included" ? "included" : `${item.pricing?.mad ?? 0} MAD ${item.pricing?.unit || ""}`;
-      process.stdout.write(`${state}  ${String(item.key).padEnd(20)} ${String(item.provider).padEnd(11)} ${price}\n`);
+      process.stdout.write(`${state}  ${String(item.key).padEnd(20)} ${String(item.name || "").padEnd(26)} ${price}\n`);
     }
     return;
   }
