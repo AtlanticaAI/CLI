@@ -10,6 +10,7 @@ import { cmdSpeak, cmdTranscribe } from "./commands/audio.mjs";
 import { cmdTifinagh } from "./commands/tifinagh.mjs";
 import { cmdWarmup } from "./commands/warmup.mjs";
 import { cmdInit } from "./commands/init.mjs";
+import { cmdBrowse, cmdFeatures, cmdSandbox, cmdWeb } from "./commands/features.mjs";
 
 const COMMANDS = {
   login: cmdLogin,
@@ -24,6 +25,10 @@ const COMMANDS = {
   tifinagh: cmdTifinagh,
   warmup: cmdWarmup,
   init: cmdInit,
+  features: cmdFeatures,
+  web: cmdWeb,
+  browse: cmdBrowse,
+  sandbox: cmdSandbox,
 };
 
 const OFFLINE_COMMANDS = new Set(["logout", "tifinagh", "init"]);
@@ -42,9 +47,13 @@ function printMainHelp() {
       "  health                      Check api.atlantica.ma health: native models, ASR, TTS, and retention",
       "  models                      List Atlantica models with live MAD prices",
       "  estimate <model>            Estimate MAD cost for chat tokens, STT seconds, or TTS chars",
-      "  chat [prompt]               Chat with Atlantica 1.5 or 1.0 (supports --stream, --citations)",
+      "  chat [prompt]               Chat with Atlantica 1.5 or 1.0 (supports --effort, --stream, --citations)",
       "  transcribe <file>           Transcribe local audio up to 25 MB (default: atlantica-asr-1.5)",
       "  speak [text]                Synthesize Darija speech with atlantica-tts-1.0 (karim, khadija, rachid)",
+      "  features [list|enable|disable] Toggle Cloudflare & Modal capabilities on your account",
+      "  web <search|fetch>          Search the web (SearXNG) or fetch a public URL as Markdown",
+      "  browse <url>                Render a JS web page via Cloudflare Browser Rendering",
+      "  sandbox exec <cmd>          Run isolated code/commands in a Modal Sandbox",
       "  tifinagh [text]             Offline deterministic Tamazight script converter (Tifinagh/Latin/Arabic)",
       "  warmup [model]              Pre-warm a native Atlantica model container",
       "  init                        Scaffold OpenAI-SDK starter files for Atlantica API",

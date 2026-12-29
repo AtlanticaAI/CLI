@@ -7,6 +7,7 @@ export async function cmdChat(args, ctx) {
     args,
     options: {
       model: { type: "string", short: "m", default: "atlantica-1.5" },
+      effort: { type: "string", short: "e" },
       system: { type: "string", short: "s" },
       "max-tokens": { type: "string" },
       temp: { type: "string" },
@@ -28,6 +29,7 @@ export async function cmdChat(args, ctx) {
         "",
         "Options:",
         "  -m, --model <id>              atlantica-1.5 (default) or atlantica-1.0",
+        "  -e, --effort <level>          Reasoning effort: fast (medium), balanced (high), deep (xhigh), low, none",
         "  -s, --system <text>           Optional system instructions",
         "      --max-tokens <n>          Maximum completion tokens",
         "      --temp <0..2>             Sampling temperature",
@@ -38,7 +40,7 @@ export async function cmdChat(args, ctx) {
         "      --json                    Output structured JSON",
         "",
         "Examples:",
-        '  atlantica chat "Chno kaygol lfasl 5 men dostour 2011?" --citations',
+        '  atlantica chat "Chno kaygol lfasl 5 men dostour 2011?" --effort balanced --citations',
         '  echo "Explain this in Darija" | atlantica chat --model atlantica-1.0 --stream',
       ].join("\n") + "\n",
     );
@@ -69,6 +71,14 @@ export async function cmdChat(args, ctx) {
     stream: Boolean(values.stream),
   };
 
+  if (values.effort !== undefined) {
+    const eff = String(values.effort).trim().toLowerCase();
+    const valid = new Set(["none", "off", "low", "fast", "medium", "balanced", "high", "deep", "xhigh"]);
+    if (!valid.has(eff)) {
+      throw new CliError("Invalid --effort value (expected fast|balanced|deep|none|low|medium|high|xhigh).", { code: 2 });
+    }
+    payload.reasoning_effort = eff;
+  }
   if (values["max-tokens"] !== undefined) {
     const n = Number(values["max-tokens"]);
     if (!Number.isInteger(n) || n < 1) throw new CliError("Invalid --max-tokens value.", { code: 2 });

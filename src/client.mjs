@@ -556,3 +556,46 @@ export function estimateModelCost(spec, { inputTokens = 0, outputTokens = 0, aud
     breakdown,
   };
 }
+
+async function apiJsonRequest(runtime, method, path, body = undefined, { billed = false } = {}) {
+  const key = requireApiKey(runtime);
+  const init = {
+    method,
+    headers: {
+      Authorization: `Bearer ${key}`,
+      Accept: "application/json",
+      "User-Agent": USER_AGENT,
+      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    timeoutMs: CHAT_TIMEOUT_MS,
+  };
+  const res = await fetchWithRetry(`${runtime.baseUrl}${path}`, init, { billed });
+  if (!res.ok) throw await parseErrorResponse(res);
+  return await res.json();
+}
+
+export async function getFeatures(runtime) {
+  return apiJsonRequest(runtime, "GET", "/features");
+}
+
+export async function updateFeatures(runtime, features) {
+  return apiJsonRequest(runtime, "PATCH", "/features", { features });
+}
+
+export async function webSearch(runtime, payload) {
+  return apiJsonRequest(runtime, "POST", "/web/search", payload, { billed: true });
+}
+
+export async function webFetch(runtime, payload) {
+  return apiJsonRequest(runtime, "POST", "/web/fetch", payload, { billed: true });
+}
+
+export async function browserRender(runtime, payload) {
+  return apiJsonRequest(runtime, "POST", "/browser/render", payload, { billed: true });
+}
+
+export async function sandboxExec(runtime, payload) {
+  return apiJsonRequest(runtime, "POST", "/sandboxes/exec", payload, { billed: true });
+}
+
