@@ -3,13 +3,12 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import {
   CliError,
-  DEFAULT_ELEVENLABS_VOICE,
-  defaultVoice,
+  DEFAULT_VOICE,
+  TTS_VOICES,
   prepareSpeechScript,
   requireApiKey,
   synthesizeSpeech,
   transcribeAudioFile,
-  ttsProvider,
 } from "../client.mjs";
 import { printJson, readStdinText } from "../format.mjs";
 
@@ -33,9 +32,6 @@ function rejectIgnoredTranscribeOptions(values) {
       { code: 2 },
     );
   }
-  if (values.diarize && /^(atlantica[-/])?asr[dt]?(-1\.[05])?$/i.test(values.model.trim())) {
-    throw new CliError("--diarize is not supported by Atlantica ASR. Use --model scribe_v3.", { code: 2 });
-  }
 }
 
 export async function cmdTranscribe(args, ctx) {
@@ -46,7 +42,6 @@ export async function cmdTranscribe(args, ctx) {
       language: { type: "string", short: "l" },
       script: { type: "string" },
       dialect: { type: "string" },
-      diarize: { type: "boolean", default: false },
       format: { type: "string", short: "f", default: "json" },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -62,12 +57,11 @@ export async function cmdTranscribe(args, ctx) {
         "",
         "Options:",
         "  -m, --model <id>            STT model (default: atlantica-asr-1.5)",
-        "                              Also: atlantica-asr-1.0, atlantica-asrd-1.0, atlantica-asrt-1.0, scribe_v3",
+        "                              Also: atlantica-asr-1.0, atlantica-asrd-1.0, atlantica-asrt-1.0",
         "  -l, --language <code>       Optional language hint (e.g. ary, ar, fr, zgh)",
         "      --script <script>       Tamazight output script: latin, tifinagh, arabic",
         "                              (needs a Tamazight --language, or atlantica-asrt-1.0)",
         "      --dialect <code|auto>   Tamazight dialect hint: auto, shi, rif, tzm, zgh",
-        "      --diarize               Label speakers (Scribe v3)",
         "  -f, --format <fmt>          json (default), verbose_json (3 scripts for Tamazight), text",
         "      --json                  Output structured JSON",
         "",
@@ -101,7 +95,6 @@ export async function cmdTranscribe(args, ctx) {
     language: values.language,
     script: values.script,
     dialect: values.dialect,
-    diarize: values.diarize,
     responseFormat: values.format,
   });
 
@@ -128,21 +121,10 @@ export async function cmdTranscribe(args, ctx) {
   process.stdout.write(text + (text.endsWith("\n") ? "" : "\n"));
 }
 
-/** Options a model would silently ignore are refused before the paid request */
+/** Options the request would silently ignore are refused before the paid request */
 function rejectIgnoredSpeechOptions(values) {
-  const provider = ttsProvider(values.model);
-  if (provider === "router") return;
-  const name = provider === "native" ? "Atlantica TTS" : "ElevenLabs voices";
-  const flag = values.speed !== undefined ? "--speed" : values.instructions !== undefined ? "--instructions" : null;
-  if (flag) {
-    throw new CliError(`${flag} is not supported by ${name} (${values.model}).`, { code: 2 });
-  }
-  const format = values["response-format"];
-  if (provider === "elevenlabs" && format && format !== "mp3") {
-    throw new CliError(
-      `--response-format ${format} is not supported by ${name}, which return MP3. Use atlantica-tts-1.0 for wav or pcm.`,
-      { code: 2 },
-    );
+  if (values.instructions !== undefined) {
+    throw new CliError("--instructions only applies with --optimize-only.", { code: 2 });
   }
 }
 
@@ -158,7 +140,6 @@ export async function cmdSpeak(args, ctx) {
       "optimize-only": { type: "boolean", default: false },
       diacritics: { type: "string" },
       "response-format": { type: "string" },
-      speed: { type: "string" },
       instructions: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -174,25 +155,23 @@ export async function cmdSpeak(args, ctx) {
         "Defaults to native Atlantica TTS (atlantica-tts-1.0, 15 MAD / 100K chars, ZDR).",
         "",
         "Options:",
-        "  -m, --model <id>            TTS model (default: atlantica-tts-1.0; also eleven_v4, eleven_v4_turbo)",
-        "  -V, --voice <name|id>       Voice name or ID (default: karim for native TTS,",
-        `                              ${DEFAULT_ELEVENLABS_VOICE} (Sarah) for ElevenLabs)`,
+        "  -m, --model <id>            TTS model (default: atlantica-tts-1.0)",
+        `  -V, --voice <name>          Voice: ${TTS_VOICES.join(", ")} (default: ${DEFAULT_VOICE})`,
         "  -o, --output <path|->       Output audio path (default: speech.<format>; use '-' for stdout)",
         "      --force                 Overwrite the default output file if it exists",
         "  -O, --optimize              Review script with Atlantica LLM before synthesis (converts Arabizi,",
         "                              expands numbers/times, applies TTS guidelines)",
         "      --optimize-only         Optimize script and print it without generating audio",
         "      --diacritics <mode>     Tachkil mode for optimization: targeted (default), light, none",
-        "      --response-format <fmt> Output format: mp3 (default), wav, pcm (ElevenLabs: mp3 only)",
-        "      --speed <n>             Playback speed (Router models only)",
-        "      --instructions <text>   Delivery instructions (Router models only)",
+        "      --response-format <fmt> Output format: mp3 (default), wav, pcm",
+        "      --instructions <text>   Delivery style hint for --optimize-only",
         "      --json                  Write file and output metadata as JSON",
         "",
         "Examples:",
         '  atlantica speak "مرحبا بيكم في أتلانتيكا" -o welcome.mp3',
         '  atlantica speak "Salam, taman 250 dh m3a 15:00" --optimize -o promo.mp3',
         '  atlantica speak "Salam, marhba bik f Marrakech" --optimize-only',
-        '  echo "Salam, labas?" | atlantica speak --model eleven_v4 --voice Adam -o greeting.mp3',
+        '  echo "Salam, labas?" | atlantica speak --voice khadija -o greeting.mp3',
       ].join("\n") + "\n",
     );
     return;
@@ -226,14 +205,6 @@ export async function cmdSpeak(args, ctx) {
     return;
   }
 
-  let speed;
-  if (values.speed !== undefined) {
-    speed = Number(values.speed);
-    if (!Number.isFinite(speed) || speed <= 0) {
-      throw new CliError("Invalid --speed value.", { code: 2 });
-    }
-  }
-
   const responseFormat = values["response-format"];
   if (responseFormat && !["mp3", "wav", "pcm"].includes(responseFormat)) {
     throw new CliError("Invalid --response-format (expected mp3, wav, or pcm).", { code: 2 });
@@ -251,15 +222,13 @@ export async function cmdSpeak(args, ctx) {
     throw new CliError(`${output} already exists. Choose a path with -o, or pass --force to overwrite it.`, { code: 2 });
   }
 
-  const voice = values.voice || defaultVoice(values.model);
+  const voice = values.voice || DEFAULT_VOICE;
   const prepareScript = values.optimize ? "llm" : values.diacritics ? "auto" : undefined;
 
   const { audio, contentType, meta } = await synthesizeSpeech(ctx.runtime, {
     input,
     model: values.model,
     voice,
-    speed,
-    instructions: values.instructions,
     responseFormat,
     prepareScript,
     diacritics: values.diacritics || (values.optimize ? "targeted" : undefined),
@@ -279,7 +248,7 @@ export async function cmdSpeak(args, ctx) {
     bytes: audio.length,
     contentType,
     model: values.model,
-    voice: voice ?? null,
+    voice,
     characters: (meta.preparedScript || input).length,
     route: meta.route,
     zdr: meta.zdr,
@@ -298,6 +267,6 @@ export async function cmdSpeak(args, ctx) {
     process.stderr.write(`${dim(`Optimized script (${meta.diacritics || "targeted"}): ${meta.preparedScript}`)}\n`);
   }
   process.stdout.write(
-    `${green("Saved")} ${bold(output)} ${dim(`(${audio.length} bytes, ${values.model}, voice=${voice ?? "default"})`)}\n`,
+    `${green("Saved")} ${bold(output)} ${dim(`(${audio.length} bytes, ${values.model}, voice=${voice})`)}\n`,
   );
 }

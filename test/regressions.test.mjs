@@ -157,15 +157,12 @@ describe("@atlantica/cli regressions", () => {
     it("does not repeat a request that can be billed on 503", async () => {
       respond = unavailable;
       const audio = path.join(tmp, "a.wav");
-      const batch = path.join(tmp, "b.jsonl");
       fs.writeFileSync(audio, "RIFF");
-      fs.writeFileSync(batch, '{"custom_id":"1","body":{}}');
       for (const args of [
         ["chat", "hi"],
         ["chat", "hi", "--stream"],
         ["speak", "hi", "-o", "x.mp3"],
         ["transcribe", audio],
-        ["batch", "submit", batch, "--model", "m"],
       ]) {
         requests = [];
         const r = await run(args);
@@ -176,8 +173,8 @@ describe("@atlantica/cli regressions", () => {
     });
 
     it("still retries reads on 503, and billed requests on 429", async () => {
-      respond = (req, res) => (requests.length < 3 ? unavailable(req, res) : json(res, 200, { data: [] }));
-      assert.equal((await run(["batch", "list"])).code, 0);
+      respond = (req, res) => (requests.length < 3 ? unavailable(req, res) : json(res, 200, { models: [] }));
+      assert.equal((await run(["models"])).code, 0);
       assert.equal(requests.length, 3);
 
       requests = [];
@@ -209,26 +206,25 @@ describe("@atlantica/cli regressions", () => {
   describe("speak", () => {
     const audio = (_req, res) => res.writeHead(200, { "Content-Type": "audio/mpeg" }).end("AUDIO");
 
-    it("defaults ElevenLabs to a voice ID, passes names through, and leaves Router voices to the API", async () => {
+    it("defaults to the karim voice and passes other voices through", async () => {
       respond = audio;
       const voiceFor = async (...args) => {
         requests = [];
         assert.equal((await run(["speak", "salam", "-o", "v.mp3", ...args])).code, 0);
         return JSON.parse(requests[0].body).voice;
       };
-      assert.equal(await voiceFor("-m", "eleven_v4"), "EXAVITQu4vr4xnSDxMaL");
-      assert.equal(await voiceFor("-m", "eleven_v4", "--voice", "Adam"), "Adam");
       assert.equal(await voiceFor(), "karim");
-      assert.equal(await voiceFor("-m", "openai/some-tts"), undefined);
+      assert.equal(await voiceFor("--voice", "khadija"), "khadija");
+      assert.equal(await voiceFor("-V", "rachid"), "rachid");
+      assert.equal(JSON.parse(requests[0].body).model, "atlantica-tts-1.0");
     });
 
-    it("refuses options the model ignores, before any request", async () => {
+    it("refuses removed and ignored options, before any request", async () => {
       respond = audio;
       for (const args of [
         ["--speed", "1.2"],
         ["--instructions", "calm"],
-        ["-m", "eleven_v4", "--speed", "1.2"],
-        ["-m", "eleven_v4", "--response-format", "wav"],
+        ["--instructions", "calm", "--optimize"],
         ["-o", "-", "--json"],
       ]) {
         const r = await run(["speak", "salam", ...args]);
@@ -236,8 +232,9 @@ describe("@atlantica/cli regressions", () => {
       }
       assert.equal(requests.length, 0);
 
-      assert.equal((await run(["speak", "hi", "-m", "openai/some-tts", "--speed", "1.2", "-o", "r.mp3"])).code, 0);
-      assert.equal(JSON.parse(requests[0].body).speed, 1.2);
+      respond = (_req, res) => json(res, 200, { script: "salam" });
+      assert.equal((await run(["speak", "salam", "--optimize-only", "--instructions", "calm"])).code, 0);
+      assert.equal(JSON.parse(requests[0].body).style, "calm");
     });
 
     it("names the default file after the format and does not overwrite it", async () => {
@@ -264,7 +261,7 @@ describe("@atlantica/cli regressions", () => {
 
     it("prints text for -f text, whether the model answers in JSON or plain text", async () => {
       respond = (_req, res) => json(res, 200, { text: "salam", words: [] });
-      assert.equal((await run(["transcribe", file, "-m", "scribe_v3", "-f", "text"])).stdout, "salam\n");
+      assert.equal((await run(["transcribe", file, "-f", "text"])).stdout, "salam\n");
       respond = (_req, res) => res.writeHead(200, { "Content-Type": "text/plain" }).end("labas\n");
       assert.equal((await run(["transcribe", file, "-f", "text"])).stdout, "labas\n");
     });
@@ -275,10 +272,8 @@ describe("@atlantica/cli regressions", () => {
         ["--script", "latin"],
         ["--dialect", "auto"],
         ["--script", "latin", "--language", "ary", "--dialect", "shi"],
-        ["--script", "latin", "-m", "scribe_v3", "--language", "zgh"],
+        ["--script", "latin", "-m", "atlantica-asrd-1.0", "--language", "zgh"],
         ["--diarize"],
-        ["--diarize", "-m", "atlantica-asr-1.5"],
-        ["--diarize", "-m", "atlantica-asr-1.0"],
       ]) {
         assert.equal((await run(["transcribe", file, ...args])).code, 2, args.join(" "));
       }
@@ -289,73 +284,9 @@ describe("@atlantica/cli regressions", () => {
         ["--script", "latin", "--language", "zgh", "-m", "atlantica-asr-1.0"],
         ["--dialect", "shi", "-m", "atlantica-asr-1.0"],
         ["--script", "arabic", "-m", "atlantica-asrt-1.0"],
-        ["--diarize", "-m", "scribe_v3"],
       ]) {
         assert.equal((await run(["transcribe", file, ...args])).code, 0, args.join(" "));
       }
-    });
-  });
-
-  describe("batch", () => {
-    it("filters by status across pages", async () => {
-      const all = Array.from({ length: 250 }, (_, i) => ({ id: `b${i}`, status: i % 50 === 49 ? "failed" : "completed" }));
-      respond = (_req, res) => {
-        const { searchParams } = requests.at(-1).url;
-        const limit = Number(searchParams.get("limit") || 20);
-        const start = all.findIndex((b) => b.id === searchParams.get("after")) + 1;
-        const data = all.slice(start, start + limit);
-        json(res, 200, { object: "list", data, has_more: start + limit < all.length, last_id: data.at(-1)?.id ?? null });
-      };
-      const ids = async (...args) => {
-        const r = await run(["batch", "list", "--json", ...args]);
-        assert.equal(r.code, 0);
-        return JSON.parse(r.stdout).data.map((b) => b.id);
-      };
-      assert.deepEqual(await ids("--status", "failed"), ["b49", "b99", "b149", "b199", "b249"]);
-      assert.deepEqual(await ids("--status", "failed", "--limit", "2"), ["b49", "b99"]);
-      assert.equal((await ids("--limit", "150")).length, 150);
-      assert.equal((await ids("--limit", "5")).length, 5);
-    });
-
-    /** Serves `count` results, refusing any page over `max` rows like the API does */
-    const serveResults = (count, max, envelope) => (_req, res) => {
-      const { searchParams } = requests.at(-1).url;
-      const rows = Array.from({ length: count }, (_, i) => ({ custom_id: `r${i}` }));
-      const start = rows.findIndex((x) => x.custom_id === (searchParams.get("after") || searchParams.get("cursor"))) + 1;
-      const page = rows.slice(start, start + Number(searchParams.get("limit") || count));
-      if (page.length > max) return json(res, 413, { error: { message: "pass a smaller `limit`" } });
-      if (envelope) return json(res, 200, envelope(page, start + page.length < count));
-      res.writeHead(200, { "Content-Type": "application/x-ndjson" });
-      res.end(page.map((x) => JSON.stringify(x)).join("\n"));
-    };
-
-    it("pages through results that are too large for one response", async () => {
-      const out = path.join(tmp, "results.jsonl");
-      for (const envelope of [
-        null,
-        (data, has_more) => ({ data, has_more, last_id: data.at(-1)?.custom_id }),
-        (results, more) => ({ results, next_cursor: more ? results.at(-1).custom_id : null }),
-      ]) {
-        respond = serveResults(600, 200, envelope);
-        const r = await run(["batch", "results", "b1", "-o", out]);
-        assert.equal(r.code, 0, r.stderr);
-        const ids = fs.readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l).custom_id);
-        assert.deepEqual(ids, Array.from({ length: 600 }, (_, i) => `r${i}`));
-      }
-    });
-
-    it("supports --limit as a page size and --after as a start", async () => {
-      respond = serveResults(10, 100, null);
-      const r = await run(["batch", "results", "b1", "--limit", "4", "--after", "r1", "--json"]);
-      assert.deepEqual(JSON.parse(r.stdout).results.map((x) => x.custom_id), ["r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9"]);
-      assert.equal(requests.length, 3);
-    });
-
-    it("fails instead of looping when the server ignores the cursor", async () => {
-      respond = (_req, res) => json(res, 200, { data: [{ id: "a" }], has_more: true, last_id: "a" });
-      const r = await run(["batch", "results", "b1"]);
-      assert.equal(r.code, 1);
-      assert.match(r.stderr, /incomplete/);
     });
   });
 
@@ -376,9 +307,9 @@ describe("@atlantica/cli regressions", () => {
     });
 
     it("warns about http:// for other machines only", async () => {
-      respond = (_req, res) => json(res, 200, { data: [] });
-      assert.doesNotMatch((await run(["batch", "list"])).stderr, /not HTTPS/);
-      const r = await run(["speak", "salam", "--speed", "2"], { env: { ATLANTICA_BASE_URL: "http://api.example.com/v1" } });
+      respond = (_req, res) => json(res, 200, { models: [] });
+      assert.doesNotMatch((await run(["models"])).stderr, /not HTTPS/);
+      const r = await run(["speak", "salam", "--diacritics", "heavy"], { env: { ATLANTICA_BASE_URL: "http://api.example.com/v1" } });
       assert.match(r.stderr, /http:\/\/api\.example\.com is not HTTPS/);
     });
 

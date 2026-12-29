@@ -11,7 +11,7 @@ export async function cmdHealth(args, ctx) {
 
   if (values.help) {
     process.stdout.write(
-      "Usage: atlantica health [--json]\n\nCheck live status of api.atlantica.ma (native models, ASR, TTS, Router, Batch, retention).\n",
+      "Usage: atlantica health [--json]\n\nCheck live status of api.atlantica.ma (native models, ASR, TTS, retention).\n",
     );
     return;
   }
@@ -41,19 +41,7 @@ export async function cmdHealth(args, ctx) {
       `TTS Ready:   TTSD=${data.tts_configured.ttsd ? green("yes") : red("no")}\n`,
     );
   }
-  const feePct = Number(data.router_fee_pct || 0);
-  const feeSuffix = feePct > 0 ? ` (+${feePct}%)` : "";
-  process.stdout.write(
-    `Router:      ${data.router_configured ? green("enabled") : red("disabled")}${feeSuffix}\n`,
-  );
-  if (data.batch_configured !== undefined) {
-    process.stdout.write(`Batch API:   ${data.batch_configured ? green("enabled") : red("disabled")}\n`);
-  }
-  if (data.router_auto) {
-    const autoList = Array.isArray(data.router_auto.models) ? data.router_auto.models.join(", ") : "enabled";
-    process.stdout.write(`Router Auto: ${autoList}\n`);
-  }
-  process.stdout.write(`Native ZDR:  ${data.zdr_enforced ? green("enforced") : "standard"}\n`);
-  process.stdout.write(`Router Ret.: ${data.router_retention || "standard"}\n`);
+  if (data.rag_corpus) process.stdout.write(`RAG corpus:  ${data.rag_corpus}\n`);
+  process.stdout.write(`ZDR:         ${data.zdr_enforced ? green("enforced") : "standard"}\n`);
   if (data.cold_start_mode) process.stdout.write(`Cold start:  ${data.cold_start_mode}\n`);
 }

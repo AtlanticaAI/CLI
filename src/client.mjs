@@ -2,11 +2,12 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export const CLI_VERSION = "0.3.0";
+export const CLI_VERSION = "0.4.0";
 export const USER_AGENT = `atlantica-cli/${CLI_VERSION}`;
 export const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
-/** ElevenLabs voice "Sarah", by ID: the ID works whether or not the API resolves names */
-export const DEFAULT_ELEVENLABS_VOICE = "EXAVITQu4vr4xnSDxMaL";
+/** Voices of Atlantica TTS (atlantica-tts-1.0); the first is the default */
+export const TTS_VOICES = ["karim", "khadija", "rachid"];
+export const DEFAULT_VOICE = TTS_VOICES[0];
 
 export class CliError extends Error {
   constructor(message, { code = 1, status = null, details = null } = {}) {
@@ -240,11 +241,8 @@ export function extractAtlanticaHeaders(headers) {
   }
   return {
     route: headers.get("x-atlantica-route") || null,
-    routedModel: headers.get("x-atlantica-routed-model") || null,
-    routeMode: headers.get("x-atlantica-route-mode") || null,
     backend: headers.get("x-atlantica-backend") || null,
     zdr: headers.get("x-atlantica-zdr") || null,
-    sovereignReview: headers.get("x-atlantica-sovereign-review") || null,
     ragPassages: headers.get("x-atlantica-rag-passages")
       ? Number(headers.get("x-atlantica-rag-passages"))
       : null,
@@ -398,7 +396,7 @@ const MIME_BY_EXT = {
 export async function transcribeAudioFile(
   runtime,
   filePath,
-  { model = "atlantica-asr-1.5", language, script, dialect, diarize, responseFormat = "json" } = {},
+  { model = "atlantica-asr-1.5", language, script, dialect, responseFormat = "json" } = {},
 ) {
   const key = requireApiKey(runtime);
   const resolved = path.resolve(filePath);
@@ -426,7 +424,6 @@ export async function transcribeAudioFile(
   if (language) form.append("language", language);
   if (script) form.append("script", script);
   if (dialect) form.append("dialect", dialect);
-  if (diarize) form.append("diarize", "true");
   if (responseFormat) form.append("response_format", responseFormat);
 
   const res = await fetchWithRetry(`${runtime.baseUrl}/audio/transcriptions`, {
@@ -449,19 +446,6 @@ export async function transcribeAudioFile(
   const data = await res.json();
   if (responseFormat === "text") return { data: { text: String(data?.text ?? "").trim() }, meta };
   return { data, meta };
-}
-
-/** Which service speaks for a TTS model id: "native", "elevenlabs" or "router" */
-export function ttsProvider(model) {
-  const id = String(model || "").trim().toLowerCase();
-  if (/^(atlantica[-/])?ttsd?(-1\.0)?$/.test(id)) return "native";
-  if (/^(eleven_|elevenlabs\/)/.test(id)) return "elevenlabs";
-  return "router";
-}
-
-/** Default voice for a TTS model; router models use their own default */
-export function defaultVoice(model) {
-  return { native: "karim", elevenlabs: DEFAULT_ELEVENLABS_VOICE }[ttsProvider(model)];
 }
 
 export async function prepareSpeechScript(
@@ -495,9 +479,7 @@ export async function synthesizeSpeech(
   {
     input,
     model = "atlantica-tts-1.0",
-    voice = defaultVoice(model),
-    speed,
-    instructions,
+    voice = DEFAULT_VOICE,
     responseFormat,
     prepareScript,
     diacritics,
@@ -505,8 +487,6 @@ export async function synthesizeSpeech(
 ) {
   const key = requireApiKey(runtime);
   const payload = { model, voice, input };
-  if (speed !== undefined) payload.speed = speed;
-  if (instructions) payload.instructions = instructions;
   if (responseFormat) payload.response_format = responseFormat;
   if (prepareScript !== undefined && prepareScript !== false) payload.prepare_script = prepareScript;
   if (diacritics) payload.diacritics = diacritics;
@@ -529,216 +509,6 @@ export async function synthesizeSpeech(
   return { audio, contentType, meta };
 }
 
-export async function createBatch(
-  runtime,
-  { model, requests, endpoint = "/v1/chat/completions", completionWindow, metadata } = {},
-) {
-  const key = requireApiKey(runtime);
-  const payload = { endpoint, model };
-  if (completionWindow) payload.completion_window = completionWindow;
-  if (metadata) payload.metadata = metadata;
-  // Keep metadata fields before `requests` (OpenRouter streams JSON payloads)
-  payload.requests = requests;
-
-  const res = await fetchWithRetry(`${runtime.baseUrl}/batches`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "User-Agent": USER_AGENT,
-    },
-    body: JSON.stringify(payload),
-    timeoutMs: 60_000,
-  }, { billed: true });
-  if (!res.ok) throw await parseErrorResponse(res);
-  return res.json();
-}
-
-const LIST_PAGE_MAX = 100;
-
-async function fetchBatchPage(runtime, { limit, after } = {}) {
-  const key = requireApiKey(runtime);
-  const params = new URLSearchParams();
-  if (limit !== undefined) params.set("limit", String(limit));
-  if (after) params.set("after", after);
-  const qs = params.toString() ? `?${params}` : "";
-  const res = await fetchWithRetry(`${runtime.baseUrl}/batches${qs}`, {
-    headers: {
-      Authorization: `Bearer ${key}`,
-      Accept: "application/json",
-      "User-Agent": USER_AGENT,
-    },
-    timeoutMs: 30_000,
-  });
-  if (!res.ok) throw await parseErrorResponse(res);
-  return res.json();
-}
-
-const normalizeStatus = (status) => String(status || "").trim().toLowerCase().replace("canceled", "cancelled");
-
-/** The API neither filters by status nor returns over 100 rows, so both are done here, page by page. */
-export async function listBatches(runtime, { limit, status } = {}) {
-  if (!status && (limit === undefined || limit <= LIST_PAGE_MAX)) return fetchBatchPage(runtime, { limit });
-
-  const want = limit ?? 20;
-  const wantedStatus = status ? normalizeStatus(status) : null;
-  const found = [];
-  let after;
-  let more = true;
-  while (more && found.length <= want) {
-    const page = await fetchBatchPage(runtime, { limit: LIST_PAGE_MAX, after });
-    const rows = Array.isArray(page.data) ? page.data : [];
-    found.push(...rows.filter((b) => !wantedStatus || normalizeStatus(b.status) === wantedStatus));
-    const next = page.last_id ?? rows[rows.length - 1]?.id;
-    more = Boolean(page.has_more && next && next !== after);
-    after = next;
-  }
-  const data = found.slice(0, want);
-  return {
-    object: "list",
-    data,
-    has_more: found.length > want,
-    first_id: data[0]?.id ?? null,
-    last_id: data[data.length - 1]?.id ?? null,
-  };
-}
-
-export async function getBatch(runtime, batchId) {
-  const key = requireApiKey(runtime);
-  const res = await fetchWithRetry(`${runtime.baseUrl}/batches/${encodeURIComponent(batchId)}`, {
-    headers: {
-      Authorization: `Bearer ${key}`,
-      Accept: "application/json",
-      "User-Agent": USER_AGENT,
-    },
-    timeoutMs: 30_000,
-  });
-  if (!res.ok) throw await parseErrorResponse(res);
-  return res.json();
-}
-
-async function fetchResultsPage(runtime, batchId, { limit, after, cursor }) {
-  const key = requireApiKey(runtime);
-  const params = new URLSearchParams();
-  if (limit !== undefined) params.set("limit", String(limit));
-  if (after) params.set("after", after);
-  if (cursor) params.set("cursor", cursor);
-  const qs = params.toString() ? `?${params}` : "";
-  const res = await fetchWithRetry(`${runtime.baseUrl}/batches/${encodeURIComponent(batchId)}/results${qs}`, {
-    headers: {
-      Authorization: `Bearer ${key}`,
-      Accept: "application/x-ndjson, application/json, text/plain",
-      "User-Agent": USER_AGENT,
-    },
-    timeoutMs: 120_000,
-  });
-  if (!res.ok) throw await parseErrorResponse(res);
-  const raw = await res.text();
-  const contentType = res.headers.get("content-type") || "";
-  if (contentType.includes("application/json")) {
-    try {
-      const parsed = JSON.parse(raw);
-      const rows = [parsed, parsed?.data, parsed?.results].find(Array.isArray) ?? [parsed];
-      return { raw, items: parsed, rows, contentType, envelope: Array.isArray(parsed) ? {} : parsed };
-    } catch {
-      // Fall through to JSONL parsing
-    }
-  }
-  const items = raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      try {
-        return JSON.parse(line);
-      } catch {
-        return line;
-      }
-    });
-  return { raw, items, rows: items, contentType, envelope: {} };
-}
-
-/** First page size to try when the whole file is over the API's response limit; halved as needed */
-const RESULTS_PAGE_SIZE = 512;
-
-/**
- * Fetches every result. Small files come in one response; larger ones (HTTP 413) in pages, which
- * are joined as JSONL. `limit` is the page size, `after` the id to start from.
- */
-export async function getBatchResults(runtime, batchId, { limit, after } = {}) {
-  let pageSize = limit;
-  let position = { after };
-  let first = null;
-  const rows = [];
-  const seen = new Set();
-
-  while (true) {
-    let page;
-    try {
-      page = await fetchResultsPage(runtime, batchId, { limit: pageSize, ...position });
-    } catch (err) {
-      if (!(err instanceof CliError) || err.status !== 413 || pageSize === 1) throw err;
-      pageSize = pageSize === undefined ? RESULTS_PAGE_SIZE : Math.floor(pageSize / 2);
-      continue;
-    }
-
-    const rowId = (row) => row?.id ?? row?.custom_id;
-    const firstId = rowId(page.rows[0]);
-    if (firstId !== undefined && seen.has(firstId)) {
-      throw new CliError("The API returned the same page of results twice, so the results are incomplete.");
-    }
-    page.rows.forEach((row) => seen.add(rowId(row)));
-
-    const { has_more: hasMore, next_cursor: cursor, last_id: lastId } = page.envelope;
-    // Without a has_more flag, a page of exactly the size asked for may have another after it
-    const more = hasMore ?? (Boolean(cursor) || (pageSize !== undefined && page.rows.length === pageSize));
-    const next = cursor ? { cursor } : { after: lastId ?? rowId(page.rows[page.rows.length - 1]) };
-
-    if (!first && !more) return { raw: page.raw, items: page.items, contentType: page.contentType };
-    first ??= page;
-    rows.push(...page.rows);
-    if (!more) break;
-    if (!next.cursor && !next.after) {
-      throw new CliError("The API did not say where the next page of results starts, so the results are incomplete.");
-    }
-    position = next;
-  }
-
-  const raw = rows.map((row) => (typeof row === "string" ? row : JSON.stringify(row))).join("\n") + "\n";
-  return { raw, items: rows, contentType: "application/x-ndjson" };
-}
-
-export async function cancelBatch(runtime, batchId) {
-  const key = requireApiKey(runtime);
-  const res = await fetchWithRetry(`${runtime.baseUrl}/batches/${encodeURIComponent(batchId)}/cancel`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      Accept: "application/json",
-      "User-Agent": USER_AGENT,
-    },
-    timeoutMs: 30_000,
-  });
-  if (!res.ok) throw await parseErrorResponse(res);
-  return res.json();
-}
-
-export async function deleteBatch(runtime, batchId) {
-  const key = requireApiKey(runtime);
-  const res = await fetchWithRetry(`${runtime.baseUrl}/batches/${encodeURIComponent(batchId)}`, {
-    method: "DELETE",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      Accept: "application/json",
-      "User-Agent": USER_AGENT,
-    },
-    timeoutMs: 30_000,
-  });
-  if (!res.ok) throw await parseErrorResponse(res);
-  return res.json();
-}
-
 export function estimateModelCost(spec, { inputTokens = 0, outputTokens = 0, audioSeconds = 0, characters = 0 } = {}) {
   let estimatedMad = 0;
   let breakdown = {};
@@ -755,7 +525,7 @@ export function estimateModelCost(spec, { inputTokens = 0, outputTokens = 0, aud
       outputMadPer1M: spec.price.out,
     };
   } else if (spec.price?.basis === "minutes") {
-    const minSec = spec.provider === "openrouter" ? 0 : 10;
+    const minSec = 10;
     const billedSeconds = audioSeconds > 0 ? Math.max(minSec, Math.ceil(audioSeconds)) : 0;
     estimatedMad = (billedSeconds / 6000) * Number(spec.price.unit || 0);
     breakdown = {
