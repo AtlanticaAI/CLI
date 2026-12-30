@@ -12,6 +12,7 @@ const CANONICAL_MODELS = [
 const NATIVE_MODELS = [
   ...CANONICAL_MODELS,
   "atlantica-asrd-1.0",
+  "atlantica-asrt-1.5",
   "atlantica-asrt-1.0",
   "atlantica-ttsd-1.0",
 ];

@@ -38,16 +38,17 @@ export function printJson(data) {
   process.stdout.write(JSON.stringify(data, null, 2) + "\n");
 }
 
-export async function readStdinText({ idleTimeoutMs = 250 } = {}) {
+export async function readStdinText({ idleTimeoutMs = 0 } = {}) {
   if (process.stdin.isTTY) return "";
   if (process.stdin.readableEnded) return "";
   return await new Promise((resolve, reject) => {
     const chunks = [];
     let gotData = false;
     let settled = false;
+    let timer = null;
 
     const cleanup = () => {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       process.stdin.off("data", onData);
       process.stdin.off("end", onEnd);
       process.stdin.off("error", onError);
@@ -62,7 +63,10 @@ export async function readStdinText({ idleTimeoutMs = 250 } = {}) {
 
     const onData = (chunk) => {
       gotData = true;
-      clearTimeout(timer);
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
       chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
     };
 
@@ -77,13 +81,15 @@ export async function readStdinText({ idleTimeoutMs = 250 } = {}) {
       reject(err);
     };
 
-    const timer = setTimeout(() => {
-      if (!gotData) {
-        process.stdin.pause();
-        finish("");
-      }
-    }, idleTimeoutMs);
-    timer.unref?.();
+    if (idleTimeoutMs > 0) {
+      timer = setTimeout(() => {
+        if (!gotData) {
+          process.stdin.pause();
+          finish("");
+        }
+      }, idleTimeoutMs);
+      timer.unref?.();
+    }
 
     process.stdin.on("data", onData);
     process.stdin.on("end", onEnd);

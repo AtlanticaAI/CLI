@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { CLI_VERSION, createChatCompletion } from "../src/client.mjs";
+import { CLI_VERSION, createChatCompletion, fetchAccountViaMcp, fetchCatalog } from "../src/client.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BIN = path.join(ROOT, "bin/atlantica.mjs");
@@ -36,6 +36,7 @@ describe("@atlantica/cli regressions", () => {
   beforeEach(() => {
     requests = [];
     respond = (_req, res) => res.writeHead(500).end();
+    fs.rmSync(path.join(tmp, "no-config"), { recursive: true, force: true });
   });
   after(async () => {
     server.closeAllConnections?.();
@@ -284,6 +285,8 @@ describe("@atlantica/cli regressions", () => {
         ["--script", "latin", "--language", "zgh", "-m", "atlantica-asr-1.0"],
         ["--dialect", "shi", "-m", "atlantica-asr-1.0"],
         ["--script", "arabic", "-m", "atlantica-asrt-1.0"],
+        ["--script", "tifinagh", "-m", "atlantica-asrt-1.5"],
+        ["--dialect", "rif", "-m", "atlantica-asrt-1.5"],
       ]) {
         assert.equal((await run(["transcribe", file, ...args])).code, 0, args.join(" "));
       }
@@ -318,7 +321,13 @@ describe("@atlantica/cli regressions", () => {
       respond = (_req, res) => json(res, 200, { models });
       const r = await new Promise((resolve) => {
         const child = spawn(process.execPath, [...RUNTIME_ARGS, BIN, "models"], {
-          env: { ...process.env, ATLANTICA_SITE_URL: origin, ATLANTICA_BASE_URL: `${origin}/v1`, ATLANTICA_API_KEY: "" },
+          env: {
+            ...process.env,
+            ATLANTICA_SITE_URL: origin,
+            ATLANTICA_BASE_URL: `${origin}/v1`,
+            ATLANTICA_API_KEY: "",
+            ATLANTICA_CONFIG_DIR: path.join(tmp, "no-config"),
+          },
         });
         let stderr = "";
         child.stderr.on("data", (d) => (stderr += d));
@@ -328,20 +337,28 @@ describe("@atlantica/cli regressions", () => {
       assert.deepEqual(r, { code: 0, stderr: "" });
     });
 
-    it("fails fast with exit code 2 on open non-TTY stdin with no prompt", async () => {
-      const started = Date.now();
-      const r = await new Promise((resolve) => {
+    it("reads slow piped stdin until EOF without a 250ms timeout and fails fast on empty EOF", async () => {
+      const slow = await new Promise((resolve, reject) => {
         const child = spawn(process.execPath, [...RUNTIME_ARGS, BIN, "tifinagh"], {
           stdio: ["pipe", "pipe", "pipe"],
           env: { ...process.env, ATLANTICA_API_KEY: "" },
         });
-        // Keep stdin open on purpose to simulate a script/agent runner
+        let stdout = "";
         let stderr = "";
+        child.stdout.on("data", (d) => (stdout += d));
         child.stderr.on("data", (d) => (stderr += d));
-        child.on("close", (code) => resolve({ code, stderr, elapsed: Date.now() - started }));
+        child.on("error", reject);
+        child.on("close", (code) => resolve({ code, stdout, stderr }));
+        setTimeout(() => {
+          child.stdin.write("azul fellawen\n");
+          child.stdin.end();
+        }, 400);
       });
-      assert.equal(r.code, 2);
-      assert.ok(r.elapsed < 3000, `expected fast exit, took ${r.elapsed}ms`);
+      assert.equal(slow.code, 0, slow.stderr);
+      assert.equal(slow.stdout.trim(), "ⴰⵣⵓⵍ ⴼⵍⵍⴰⵡⵏ");
+
+      const empty = await run(["tifinagh"], { input: "" });
+      assert.equal(empty.code, 2);
     });
 
     it("stops parsing global flags after -- terminator", async () => {
@@ -395,6 +412,220 @@ describe("@atlantica/cli regressions", () => {
       } finally {
         fs.rmSync(tmpHome, { recursive: true, force: true });
       }
+    });
+
+    it("scrubs vendor names from main and subcommand --help output", async () => {
+      for (const args of [
+        ["--help"],
+        ["features", "--help"],
+        ["web", "--help"],
+        ["browse", "--help"],
+        ["sandbox", "--help"],
+      ]) {
+        const r = await run(args);
+        assert.equal(r.code, 0, args.join(" "));
+        assert.doesNotMatch(r.stdout, /Cloudflare|Modal|SearXNG/i, args.join(" "));
+      }
+    });
+  });
+
+  describe("features, web, browse, and sandbox", () => {
+    it("validates features arguments before making requests and lists/toggles capabilities", async () => {
+      for (const args of [
+        ["features", "unknown"],
+        ["features", "list", "extra"],
+        ["features", "enable"],
+        ["features", "enable", "not_a_real_feature"],
+        ["features", "disable", "rag", "bogus"],
+      ]) {
+        const r = await run(args);
+        assert.equal(r.code, 2, args.join(" "));
+      }
+      assert.equal(requests.length, 0);
+
+      respond = (_req, res) =>
+        json(res, 200, {
+          data: [
+            { key: "rag", name: "Moroccan RAG", enabled: true, pricing: { unit: "included" } },
+            { key: "sandbox", name: "Code Sandbox", enabled: false, pricing: { mad: 0.05, unit: "/ run" } },
+          ],
+        });
+      const listed = await run(["features"]);
+      assert.equal(listed.code, 0);
+      assert.match(listed.stdout, /ON\s+rag/);
+      assert.match(listed.stdout, /OFF\s+sandbox/);
+
+      respond = (_req, res) => json(res, 200, { features: { sandbox: true, web_search: true } });
+      const enabled = await run(["features", "enable", "sandbox", "web_search"]);
+      assert.equal(enabled.code, 0);
+      assert.match(enabled.stdout, /Enabled: sandbox, web_search/);
+      assert.deepEqual(JSON.parse(requests[1].body), { features: { sandbox: true, web_search: true } });
+    });
+
+    it("validates web search/fetch options and renders results", async () => {
+      for (const args of [
+        ["web", "invalid", "foo"],
+        ["web", "search"],
+        ["web", "fetch"],
+        ["web", "search", "morocco", "--limit", "0"],
+        ["web", "search", "morocco", "--limit", "21"],
+        ["web", "search", "morocco", "--limit", "abc"],
+        ["web", "fetch", "not-a-url"],
+        ["web", "fetch", "ftp://example.com"],
+      ]) {
+        const r = await run(args);
+        assert.equal(r.code, 2, args.join(" "));
+      }
+      assert.equal(requests.length, 0);
+
+      respond = (_req, res) =>
+        json(res, 200, {
+          results: [{ title: "Atlantica AI", url: "https://atlantica.ma", snippet: "Moroccan AI" }],
+        });
+      const searched = await run(["web", "search", "atlantica", "--limit", "3", "--language", "fr"]);
+      assert.equal(searched.code, 0);
+      assert.match(searched.stdout, /Atlantica AI/);
+      assert.deepEqual(JSON.parse(requests[0].body), { query: "atlantica", limit: 3, language: "fr" });
+
+      respond = (_req, res) => json(res, 200, { title: "Home", markdown: "Hello Morocco" });
+      const fetched = await run(["web", "fetch", "https://atlantica.ma"]);
+      assert.equal(fetched.code, 0);
+      assert.match(fetched.stdout, /# Home/);
+      assert.match(fetched.stdout, /Hello Morocco/);
+    });
+
+    it("validates browse URL/mode and renders output", async () => {
+      for (const args of [
+        ["browse", "not-a-url"],
+        ["browse", "file:///etc/passwd"],
+        ["browse", "https://atlantica.ma", "--mode", "invalid"],
+      ]) {
+        const r = await run(args);
+        assert.equal(r.code, 2, args.join(" "));
+      }
+      assert.equal(requests.length, 0);
+
+      respond = (_req, res) => json(res, 200, { result: "# Rendered Page" });
+      const rendered = await run(["browse", "https://atlantica.ma", "--mode", "markdown"]);
+      assert.equal(rendered.code, 0);
+      assert.equal(rendered.stdout.trim(), "# Rendered Page");
+      assert.deepEqual(JSON.parse(requests[0].body), { url: "https://atlantica.ma/", mode: "markdown" });
+    });
+
+    it("validates sandbox options and propagates non-zero remote exit_code", async () => {
+      for (const args of [
+        ["sandbox", "run", "echo hi"],
+        ["sandbox", "exec"],
+        ["sandbox", "exec", "echo hi", "--runtime", "ruby"],
+        ["sandbox", "exec", "echo hi", "--timeout", "0"],
+        ["sandbox", "exec", "echo hi", "--timeout", "999"],
+        ["sandbox", "exec", "echo hi", "--timeout", "abc"],
+      ]) {
+        const r = await run(args);
+        assert.equal(r.code, 2, args.join(" "));
+      }
+      assert.equal(requests.length, 0);
+
+      respond = (_req, res) => json(res, 200, { stdout: "42\n", stderr: "", exit_code: 0 });
+      const ok = await run(["sandbox", "exec", "echo 42", "--runtime", "bash", "--timeout", "15", "--network"]);
+      assert.equal(ok.code, 0);
+      assert.equal(ok.stdout, "42\n");
+      assert.deepEqual(JSON.parse(requests[0].body), {
+        command: "echo 42",
+        runtime: "bash",
+        timeout_s: 15,
+        allow_network: true,
+      });
+
+      respond = (_req, res) => json(res, 200, { stdout: "out\n", stderr: "boom\n", exit_code: 7 });
+      const failed = await run(["sandbox", "exec", "exit 7"]);
+      assert.equal(failed.code, 7);
+      assert.equal(failed.stdout, "out\n");
+      assert.equal(failed.stderr, "boom\n");
+
+      const failedJson = await run(["sandbox", "exec", "exit 7", "--json"]);
+      assert.equal(failedJson.code, 7);
+      assert.equal(JSON.parse(failedJson.stdout).exit_code, 7);
+    });
+  });
+
+  describe("MCP SSE, warmup asrt-1.5, and catalog disk cache", () => {
+    it("parses text/event-stream SSE responses in fetchAccountViaMcp", async () => {
+      respond = (_req, res) => {
+        sse(res);
+        res.write(": keepalive\n\n");
+        res.write(
+          `event: message\ndata: ${JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              structuredContent: {
+                name: "Amina",
+                email: "amina@atlantica.ma",
+                credits: { balanceMad: 99.5 },
+              },
+            },
+          })}\n\n`,
+        );
+        res.end();
+      };
+      const account = await fetchAccountViaMcp({ apiKey: KEY, siteUrl: origin });
+      assert.equal(account.email, "amina@atlantica.ma");
+      assert.equal(account.credits.balanceMad, 99.5);
+    });
+
+    it("accepts atlantica-asrt-1.5 in warmup", async () => {
+      respond = (_req, res) => json(res, 200, { status: "ready" });
+      const r = await run(["warmup", "atlantica-asrt-1.5", "--json"]);
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(JSON.parse(r.stdout).model, "atlantica-asrt-1.5");
+    });
+
+    it("caches /api/catalog on disk with TTL and gracefully falls back on corrupt or unwritable cache", async () => {
+      const cacheDir = fs.mkdtempSync(path.join(tmp, "cat-cache-"));
+      const runtime = {
+        siteUrl: origin,
+        configFile: path.join(cacheDir, "config.json"),
+      };
+      respond = (_req, res) =>
+        json(res, 200, {
+          version: 1,
+          models: [{ id: "atlantica-1.5", kind: "chat" }],
+        });
+
+      const first = await fetchCatalog(runtime);
+      assert.equal(first.models.length, 1);
+      assert.equal(requests.length, 1);
+
+      // Second call within TTL must hit disk cache without another HTTP request
+      const second = await fetchCatalog(runtime);
+      assert.equal(second.models[0].id, "atlantica-1.5");
+      assert.equal(requests.length, 1);
+
+      // Expired TTL refetches
+      const cachePath = path.join(cacheDir, "catalog-cache.json");
+      const raw = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+      raw.entries[origin].fetchedAt = Date.now() - 2 * 60 * 60 * 1000;
+      fs.writeFileSync(cachePath, JSON.stringify(raw));
+      const refreshed = await fetchCatalog(runtime);
+      assert.equal(refreshed.models.length, 1);
+      assert.equal(requests.length, 2);
+
+      // Corrupt cache file gracefully falls back to network
+      fs.writeFileSync(cachePath, "{not valid json");
+      const recovered = await fetchCatalog(runtime);
+      assert.equal(recovered.models.length, 1);
+      assert.equal(requests.length, 3);
+
+      // Unwritable cache path gracefully falls back without throwing
+      const fileAsDir = path.join(cacheDir, "not-a-dir");
+      fs.writeFileSync(fileAsDir, "x");
+      const fallback = await fetchCatalog({
+        siteUrl: origin,
+        configFile: path.join(fileAsDir, "config.json"),
+      });
+      assert.equal(fallback.models.length, 1);
+      assert.equal(requests.length, 4);
     });
   });
 });

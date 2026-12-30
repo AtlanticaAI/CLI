@@ -146,13 +146,76 @@ export async function fetchHealth(runtime) {
   return res.json();
 }
 
-export async function fetchCatalog(runtime) {
+const CATALOG_CACHE_TTL_MS = 60 * 60 * 1000;
+
+function catalogCacheFile(runtime) {
+  if (!runtime?.configFile) return null;
+  return path.join(path.dirname(runtime.configFile), "catalog-cache.json");
+}
+
+function readCatalogCache(file, siteUrl, ttlMs) {
+  if (!file || !(ttlMs > 0)) return null;
+  try {
+    const raw = fs.readFileSync(file, "utf8");
+    const parsed = JSON.parse(raw);
+    const entry = parsed?.entries?.[siteUrl];
+    if (
+      entry &&
+      typeof entry.fetchedAt === "number" &&
+      Date.now() - entry.fetchedAt < ttlMs &&
+      entry.data &&
+      typeof entry.data === "object" &&
+      Array.isArray(entry.data.models)
+    ) {
+      return entry.data;
+    }
+  } catch {
+    // Graceful fallback on missing/corrupt/unreadable cache file
+  }
+  return null;
+}
+
+function writeCatalogCache(file, siteUrl, data) {
+  if (!file || !data || typeof data !== "object") return;
+  try {
+    const dir = path.dirname(file);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    let existing = {};
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (parsed && typeof parsed.entries === "object" && parsed.entries !== null) {
+        existing = parsed.entries;
+      }
+    } catch {
+      // Overwrite invalid cache
+    }
+    const next = {
+      version: 1,
+      entries: {
+        ...existing,
+        [siteUrl]: { fetchedAt: Date.now(), data },
+      },
+    };
+    fs.writeFileSync(file, JSON.stringify(next) + "\n", { mode: 0o600 });
+  } catch {
+    // Graceful fallback on read-only or unwritable cache path
+  }
+}
+
+export async function fetchCatalog(runtime, { ttlMs = CATALOG_CACHE_TTL_MS, noCache = false } = {}) {
+  const skipCache = noCache || process.env.ATLANTICA_NO_CACHE === "1";
+  const cacheFile = skipCache ? null : catalogCacheFile(runtime);
+  const cached = readCatalogCache(cacheFile, runtime.siteUrl, ttlMs);
+  if (cached) return cached;
+
   const res = await fetchWithRetry(`${runtime.siteUrl}/api/catalog`, {
     headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
     timeoutMs: 15_000,
   });
   if (!res.ok) throw await parseErrorResponse(res);
-  return res.json();
+  const data = await res.json();
+  if (!skipCache) writeCatalogCache(cacheFile, runtime.siteUrl, data);
+  return data;
 }
 
 export async function fetchOpenAiModels(runtime) {
@@ -164,6 +227,64 @@ export async function fetchOpenAiModels(runtime) {
   });
   if (!res.ok) throw await parseErrorResponse(res);
   return res.json();
+}
+
+async function readMcpSseJsonRpc(res, expectedId = 1) {
+  const reader = res.body?.getReader();
+  if (!reader) throw new CliError("Empty SSE response from Atlantica MCP endpoint.");
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let dataLines = [];
+  let fallback = null;
+
+  const flushEvent = () => {
+    if (dataLines.length === 0) return null;
+    const raw = dataLines.join("\n").trim();
+    dataLines = [];
+    if (!raw || raw === "[DONE]") return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        if (parsed.id === expectedId || "result" in parsed || "error" in parsed) {
+          return parsed;
+        }
+        if (!fallback) fallback = parsed;
+      }
+    } catch {
+      // Ignore non-JSON SSE events (e.g. endpoint notices or pings)
+    }
+    return null;
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = done ? "" : (lines.pop() ?? "");
+      for (const line of lines) {
+        if (line === "") {
+          const msg = flushEvent();
+          if (msg) return msg;
+          continue;
+        }
+        if (line.startsWith(":")) continue;
+        if (line.startsWith("data:")) {
+          dataLines.push(line.slice(5).trimStart());
+        }
+      }
+      if (done) {
+        const msg = flushEvent();
+        if (msg) return msg;
+        break;
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+
+  if (fallback) return fallback;
+  throw new CliError("Unexpected empty SSE response from Atlantica MCP endpoint.");
 }
 
 export async function fetchAccountViaMcp(runtime) {
@@ -185,7 +306,10 @@ export async function fetchAccountViaMcp(runtime) {
     timeoutMs: 15_000,
   });
   if (!res.ok) throw await parseErrorResponse(res);
-  const body = await res.json();
+  const contentType = (res.headers.get("content-type") || "").toLowerCase();
+  const body = contentType.includes("text/event-stream")
+    ? await readMcpSseJsonRpc(res, 1)
+    : await res.json();
   if (body?.error) {
     throw new CliError(body.error.message || "Failed to fetch account details.", { details: body.error });
   }
@@ -350,21 +474,25 @@ async function readChatStream(res, payload, { onDelta, touch }) {
     if (choice?.finish_reason) finishReason = choice.finish_reason;
   };
 
-  while (true) {
-    let part;
-    try {
-      part = await reader.read();
-    } catch (err) {
-      if (err instanceof CliError) throw err;
-      throw new CliError(`The stream was cut before the answer finished (${err?.message || err}).`);
+  try {
+    while (true) {
+      let part;
+      try {
+        part = await reader.read();
+      } catch (err) {
+        if (err instanceof CliError) throw err;
+        throw new CliError(`The stream was cut before the answer finished (${err?.message || err}).`);
+      }
+      touch();
+      buffer += part.done ? decoder.decode() : decoder.decode(part.value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      // The last event may come without a trailing newline
+      buffer = part.done ? "" : (lines.pop() ?? "");
+      lines.forEach(handleLine);
+      if (part.done) break;
     }
-    touch();
-    buffer += part.done ? decoder.decode() : decoder.decode(part.value, { stream: true });
-    const lines = buffer.split(/\r?\n/);
-    // The last event may come without a trailing newline
-    buffer = part.done ? "" : (lines.pop() ?? "");
-    lines.forEach(handleLine);
-    if (part.done) break;
+  } finally {
+    await reader.cancel().catch(() => {});
   }
 
   // Some routes end with [DONE] but no finish_reason; a cut stream has neither
