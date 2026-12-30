@@ -19,7 +19,7 @@ const TAMAZIGHT_LANGUAGES = new Set([
 /** The API picks the Tamazight model from its name, or from the language (then the dialect) hint */
 function usesTamazightModel(model, language, dialect) {
   const id = model.trim().toLowerCase();
-  if (/^(atlantica-)?asrt(-1\.0)?$/.test(id)) return true;
+  if (/^(atlantica[-/])?asrt(-1\.[05])?$/.test(id)) return true;
   if (!/^(atlantica[-/])?asr(-1\.[05])?$/.test(id)) return false;
   return TAMAZIGHT_LANGUAGES.has((language || dialect || "").trim().toLowerCase());
 }
@@ -28,7 +28,7 @@ function rejectIgnoredTranscribeOptions(values) {
   const flag = values.script ? "--script" : values.dialect ? "--dialect" : null;
   if (flag && !usesTamazightModel(values.model, values.language, values.dialect)) {
     throw new CliError(
-      `${flag} only applies to Tamazight. Add --language zgh (or shi, rif, tzm), or use --model atlantica-asrt-1.0.`,
+      `${flag} only applies to Tamazight. Add --language zgh (or shi, rif, tzm), or use --model atlantica-asrt-1.5 (or atlantica-asrt-1.0).`,
       { code: 2 },
     );
   }
@@ -57,10 +57,10 @@ export async function cmdTranscribe(args, ctx) {
         "",
         "Options:",
         "  -m, --model <id>            STT model (default: atlantica-asr-1.5)",
-        "                              Also: atlantica-asr-1.0, atlantica-asrd-1.0, atlantica-asrt-1.0",
+        "                              Also: atlantica-asr-1.0, atlantica-asrd-1.0, atlantica-asrt-1.5, atlantica-asrt-1.0",
         "  -l, --language <code>       Optional language hint (e.g. ary, ar, fr, zgh)",
         "      --script <script>       Tamazight output script: latin, tifinagh, arabic",
-        "                              (needs a Tamazight --language, or atlantica-asrt-1.0)",
+        "                              (needs a Tamazight --language, or atlantica-asrt-1.5 / atlantica-asrt-1.0)",
         "      --dialect <code|auto>   Tamazight dialect hint: auto, shi, rif, tzm, zgh",
         "  -f, --format <fmt>          json (default), verbose_json (3 scripts for Tamazight), text",
         "      --json                  Output structured JSON",

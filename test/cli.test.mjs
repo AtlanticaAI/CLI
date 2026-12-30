@@ -71,6 +71,8 @@ const MOCK_CATALOG = {
   ],
 };
 
+let defaultConfigDir = "";
+
 function runCli(args, { env = {}, input = undefined, cwd = undefined } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [...RUNTIME_ARGS, BIN, ...args], {
@@ -78,6 +80,7 @@ function runCli(args, { env = {}, input = undefined, cwd = undefined } = {}) {
         ...process.env,
         NO_COLOR: "1",
         ATLANTICA_API_KEY: "",
+        ...(defaultConfigDir ? { ATLANTICA_CONFIG_DIR: defaultConfigDir } : {}),
         ...env,
       },
       cwd,
@@ -111,6 +114,7 @@ describe("@atlantica/cli", () => {
 
   before(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "atlantica-cli-test-"));
+    defaultConfigDir = path.join(tmpDir, "default-cfg");
     server = http.createServer(async (req, res) => {
       const url = new URL(req.url, "http://127.0.0.1");
       const chunks = [];

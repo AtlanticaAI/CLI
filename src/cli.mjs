@@ -2,33 +2,23 @@
 import { CLI_VERSION, CliError } from "./client.mjs";
 import { isInsecureUrl, resolveRuntime } from "./config.mjs";
 import { createStyler, printJson } from "./format.mjs";
-import { cmdLogin, cmdLogout, cmdWhoami } from "./commands/auth.mjs";
-import { cmdHealth } from "./commands/health.mjs";
-import { cmdEstimate, cmdModels } from "./commands/models.mjs";
-import { cmdChat } from "./commands/chat.mjs";
-import { cmdSpeak, cmdTranscribe } from "./commands/audio.mjs";
-import { cmdTifinagh } from "./commands/tifinagh.mjs";
-import { cmdWarmup } from "./commands/warmup.mjs";
-import { cmdInit } from "./commands/init.mjs";
-import { cmdBrowse, cmdFeatures, cmdSandbox, cmdWeb } from "./commands/features.mjs";
-
 const COMMANDS = {
-  login: cmdLogin,
-  logout: cmdLogout,
-  whoami: cmdWhoami,
-  health: cmdHealth,
-  models: cmdModels,
-  estimate: cmdEstimate,
-  chat: cmdChat,
-  transcribe: cmdTranscribe,
-  speak: cmdSpeak,
-  tifinagh: cmdTifinagh,
-  warmup: cmdWarmup,
-  init: cmdInit,
-  features: cmdFeatures,
-  web: cmdWeb,
-  browse: cmdBrowse,
-  sandbox: cmdSandbox,
+  login: async () => (await import("./commands/auth.mjs")).cmdLogin,
+  logout: async () => (await import("./commands/auth.mjs")).cmdLogout,
+  whoami: async () => (await import("./commands/auth.mjs")).cmdWhoami,
+  health: async () => (await import("./commands/health.mjs")).cmdHealth,
+  models: async () => (await import("./commands/models.mjs")).cmdModels,
+  estimate: async () => (await import("./commands/models.mjs")).cmdEstimate,
+  chat: async () => (await import("./commands/chat.mjs")).cmdChat,
+  transcribe: async () => (await import("./commands/audio.mjs")).cmdTranscribe,
+  speak: async () => (await import("./commands/audio.mjs")).cmdSpeak,
+  tifinagh: async () => (await import("./commands/tifinagh.mjs")).cmdTifinagh,
+  warmup: async () => (await import("./commands/warmup.mjs")).cmdWarmup,
+  init: async () => (await import("./commands/init.mjs")).cmdInit,
+  features: async () => (await import("./commands/features.mjs")).cmdFeatures,
+  web: async () => (await import("./commands/features.mjs")).cmdWeb,
+  browse: async () => (await import("./commands/features.mjs")).cmdBrowse,
+  sandbox: async () => (await import("./commands/features.mjs")).cmdSandbox,
 };
 
 const OFFLINE_COMMANDS = new Set(["logout", "tifinagh", "init"]);
@@ -50,10 +40,10 @@ function printMainHelp() {
       "  chat [prompt]               Chat with Atlantica 1.5 or 1.0 (supports --effort, --stream, --citations)",
       "  transcribe <file>           Transcribe local audio up to 25 MB (default: atlantica-asr-1.5)",
       "  speak [text]                Synthesize Darija speech with atlantica-tts-1.0 (karim, khadija, rachid)",
-      "  features [list|enable|disable] Toggle Cloudflare & Modal capabilities on your account",
-      "  web <search|fetch>          Search the web (SearXNG) or fetch a public URL as Markdown",
-      "  browse <url>                Render a JS web page via Cloudflare Browser Rendering",
-      "  sandbox exec <cmd>          Run isolated code/commands in a Modal Sandbox",
+      "  features [list|enable|disable] Toggle optional platform capabilities on your account",
+      "  web <search|fetch>          Search the web or fetch a public URL as Markdown",
+      "  browse <url>                Render a JS web page via managed headless browser",
+      "  sandbox exec <cmd>          Run isolated code or shell commands in an ephemeral sandbox",
       "  tifinagh [text]             Offline deterministic Tamazight script converter (Tifinagh/Latin/Arabic)",
       "  warmup [model]              Pre-warm a native Atlantica model container",
       "  init                        Scaffold OpenAI-SDK starter files for Atlantica API",
@@ -144,8 +134,8 @@ export async function runCli(rawArgs) {
     return 0;
   }
 
-  const handler = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : null;
-  if (!handler) {
+  const loadHandler = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : null;
+  if (!loadHandler) {
     const message = `Unknown command '${command}'. Run \`atlantica --help\` to see available commands.`;
     if (globals.json) {
       printJson({ error: { message, code: 2, status: null, details: null } });
@@ -173,8 +163,9 @@ export async function runCli(rawArgs) {
   };
 
   try {
-    await handler(rest.slice(1), ctx);
-    return 0;
+    const handler = await loadHandler();
+    const exitCode = await handler(rest.slice(1), ctx);
+    return typeof exitCode === "number" ? exitCode : 0;
   } catch (err) {
     const isParseArgsError = typeof err?.code === "string" && err.code.startsWith("ERR_PARSE_ARGS_");
     const exitCode = err instanceof CliError ? err.exitCode : isParseArgsError ? 2 : 1;

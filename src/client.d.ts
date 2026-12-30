@@ -52,7 +52,81 @@ export declare class CliError extends Error {
 export declare function assertCleanApiKey(key: string): string;
 export declare function requireApiKey(runtime: AtlanticaRuntime): string;
 export declare function fetchHealth(runtime: AtlanticaRuntime): Promise<Record<string, unknown>>;
-export declare function fetchCatalog(runtime: AtlanticaRuntime): Promise<{ version?: number; updatedAt?: string; models: Array<Record<string, unknown>> }>;
+export interface FeatureItem {
+  key: string;
+  name?: string;
+  enabled: boolean;
+  pricing?: {
+    mad?: number;
+    unit?: string;
+  };
+  [key: string]: unknown;
+}
+
+export interface FeaturesResponse {
+  data?: FeatureItem[];
+  features?: Record<string, boolean>;
+  [key: string]: unknown;
+}
+
+export interface WebSearchPayload {
+  query: string;
+  limit?: number;
+  language?: string;
+}
+
+export interface WebSearchResult {
+  title: string;
+  url: string;
+  snippet?: string;
+  [key: string]: unknown;
+}
+
+export interface WebSearchResponse {
+  results?: WebSearchResult[];
+  [key: string]: unknown;
+}
+
+export interface WebFetchPayload {
+  url: string;
+}
+
+export interface WebFetchResponse {
+  title?: string;
+  url?: string;
+  markdown?: string;
+  [key: string]: unknown;
+}
+
+export interface BrowserRenderPayload {
+  url: string;
+  mode?: "markdown" | "content" | "screenshot" | "pdf" | "links" | string;
+}
+
+export interface BrowserRenderResponse {
+  result?: string;
+  data_base64?: string;
+  [key: string]: unknown;
+}
+
+export interface SandboxExecPayload {
+  command: string;
+  runtime?: "bash" | "python" | "node" | string;
+  timeout_s?: number;
+  allow_network?: boolean;
+}
+
+export interface SandboxExecResponse {
+  stdout?: string;
+  stderr?: string;
+  exit_code?: number;
+  [key: string]: unknown;
+}
+
+export declare function fetchCatalog(
+  runtime: AtlanticaRuntime,
+  options?: { ttlMs?: number; noCache?: boolean },
+): Promise<{ version?: number; updatedAt?: string; models: Array<Record<string, unknown>> }>;
 export declare function fetchOpenAiModels(runtime: AtlanticaRuntime): Promise<Record<string, unknown>>;
 export declare function fetchAccountViaMcp(runtime: AtlanticaRuntime): Promise<Record<string, unknown>>;
 export declare function warmupModel(runtime: AtlanticaRuntime, model: string): Promise<Record<string, unknown>>;
@@ -96,3 +170,24 @@ export declare function estimateModelCost(
   spec: Record<string, unknown>,
   input?: CostEstimateInput,
 ): CostEstimateResult;
+export declare function getFeatures(runtime: AtlanticaRuntime): Promise<FeaturesResponse>;
+export declare function updateFeatures(
+  runtime: AtlanticaRuntime,
+  features: Record<string, boolean>,
+): Promise<FeaturesResponse>;
+export declare function webSearch(
+  runtime: AtlanticaRuntime,
+  payload: WebSearchPayload,
+): Promise<WebSearchResponse>;
+export declare function webFetch(
+  runtime: AtlanticaRuntime,
+  payload: WebFetchPayload,
+): Promise<WebFetchResponse>;
+export declare function browserRender(
+  runtime: AtlanticaRuntime,
+  payload: BrowserRenderPayload,
+): Promise<BrowserRenderResponse>;
+export declare function sandboxExec(
+  runtime: AtlanticaRuntime,
+  payload: SandboxExecPayload,
+): Promise<SandboxExecResponse>;
