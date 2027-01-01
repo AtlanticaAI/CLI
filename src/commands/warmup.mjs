@@ -3,8 +3,8 @@ import { CliError, warmupModel } from "../client.mjs";
 import { printJson } from "../format.mjs";
 
 const CANONICAL_MODELS = [
-  "atlantica-1.5",
   "atlantica-1.0",
+  "atlantica-flash-1.0",
   "atlantica-asr-1.5",
   "atlantica-asr-1.0",
   "atlantica-tts-1.0",
@@ -33,11 +33,11 @@ export async function cmdWarmup(args, ctx) {
         "Usage: atlantica warmup [model] [--all] [--json]",
         "",
         "Pre-warm a native Atlantica model container before latency-sensitive traffic.",
-        `Valid models: ${NATIVE_MODELS.join(", ")} (default: atlantica-1.5).`,
+        `Valid models: ${NATIVE_MODELS.join(", ")} (default: atlantica-1.0).`,
         "",
         "Examples:",
         "  atlantica warmup",
-        "  atlantica warmup atlantica-1.0",
+        "  atlantica warmup atlantica-flash-1.0",
         "  atlantica warmup atlantica-asr-1.5",
         "  atlantica warmup atlantica-asr-1.0",
         "  atlantica warmup atlantica-tts-1.0",
@@ -51,7 +51,7 @@ export async function cmdWarmup(args, ctx) {
   if (values.all) {
     targets = CANONICAL_MODELS;
   } else {
-    const requested = (positionals[0] || "atlantica-1.5").trim();
+    const requested = (positionals[0] || "atlantica-1.0").trim();
     if (!NATIVE_MODELS.includes(requested)) {
       throw new CliError(
         `Model '${requested}' is not a native warmable model. Expected one of: ${NATIVE_MODELS.join(", ")}.`,

@@ -37,7 +37,7 @@ function printMainHelp() {
       "  health                      Check api.atlantica.ma health: native models, ASR, TTS, and retention",
       "  models                      List Atlantica models with live MAD prices",
       "  estimate <model>            Estimate MAD cost for chat tokens, STT seconds, or TTS chars",
-      "  chat [prompt]               Chat with Atlantica 1.5 or 1.0 (supports --effort, --stream, --citations)",
+      "  chat [prompt]               Chat with Atlantica 1.0 or Atlantica Flash 1.0 (supports --effort, --stream, --citations)",
       "  transcribe <file>           Transcribe local audio up to 25 MB (default: atlantica-asr-1.5)",
       "  speak [text]                Synthesize Darija speech with atlantica-tts-1.0 (karim, khadija, rachid)",
       "  features [list|enable|disable] Toggle optional platform capabilities on your account",

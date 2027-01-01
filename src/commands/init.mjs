@@ -17,7 +17,7 @@ export const atlantica = new OpenAI({
 // Example: Moroccan Darija chat with verified RAG citations
 async function main() {
   const completion = await atlantica.chat.completions.create({
-    model: "atlantica-1.5",
+    model: "atlantica-1.0",
     messages: [{ role: "user", content: "Chno kaygol lfasl 5 men dostour 2011?" }],
     // @ts-expect-error Atlantica extension fields
     use_rag: true,
@@ -42,7 +42,7 @@ export const atlantica = new OpenAI({
 });
 
 const completion = await atlantica.chat.completions.create({
-  model: "atlantica-1.5",
+  model: "atlantica-1.0",
   messages: [{ role: "user", content: "Chno kaygol lfasl 5 men dostour 2011?" }],
   use_rag: true,
   return_citations: true,
@@ -63,7 +63,7 @@ client = OpenAI(
 
 if __name__ == "__main__":
     completion = client.chat.completions.create(
-        model="atlantica-1.5",
+        model="atlantica-1.0",
         messages=[{"role": "user", "content": "Chno kaygol lfasl 5 men dostour 2011?"}],
         extra_body={"use_rag": True, "return_citations": True},
     )
