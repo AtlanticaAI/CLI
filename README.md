@@ -36,7 +36,7 @@ export ATLANTICA_API_KEY="atl_live_..."
 # 2. Check your account & MAD credit balance
 atlantica whoami
 
-# 3. Chat with Atlantica 1.5 (Darija, Tamazight, Arabic, French) with Moroccan citations
+# 3. Chat with Atlantica 1.0 (Darija, Tamazight, Arabic, French) with Moroccan citations
 atlantica chat "Chno kaygol lfasl 5 men dostour 2011?" --citations
 
 # 4. Stream the answer as it arrives
@@ -74,7 +74,7 @@ atlantica sandbox exec "python3 -c 'print(6 * 7)'" --runtime python --timeout 30
 | `atlantica health` | Check `api.atlantica.ma/health` status (native models, ASR, TTS, retention) | No |
 | `atlantica models` | List live Atlantica models with MAD prices (`--kind`, `--search`, `--voices`; cached locally for 1 hour) | No |
 | `atlantica estimate <model>` | Estimate MAD cost for tokens (`--in`, `--out`), STT (`--seconds`), or TTS (`--chars`, per 100K chars) | No |
-| `atlantica chat [prompt]` | Chat completion (default `atlantica-1.5`, also `atlantica-1.0`; positional or stdin, `--model`, `--effort`, `--citations`, `--stream`, `--cold-start`) | Yes |
+| `atlantica chat [prompt]` | Chat completion (default `atlantica-1.0`, also `atlantica-flash-1.0`; positional or stdin, `--model`, `--effort`, `--citations`, `--stream`, `--cold-start`) | Yes |
 | `atlantica transcribe <file>` | Local audio transcription up to 25 MB (default `atlantica-asr-1.5`, also `atlantica-asrt-1.5`; `-l`, `-f text`; `--script` and `--dialect` for Tamazight) | Yes |
 | `atlantica speak [text]` | Text-to-speech with `atlantica-tts-1.0` (`--voice karim\|khadija\|rachid`, default `karim`; `--optimize`, `--optimize-only`, `--diacritics`, `--response-format`, `-o path\|-`; the default `speech.<format>` is never overwritten without `--force`) | Yes |
 | `atlantica features [list\|enable\|disable]` | List or toggle optional platform capabilities (`rag`, `web_search`, `web_fetch`, `browser_rendering`, `doc_convert`, `embeddings`, `vision`, `sandbox`) | Yes |
@@ -82,7 +82,7 @@ atlantica sandbox exec "python3 -c 'print(6 * 7)'" --runtime python --timeout 30
 | `atlantica browse <url>` | Render a JS web page via managed headless browser (`--mode markdown\|content\|screenshot\|pdf\|links`) | Yes |
 | `atlantica sandbox exec <cmd>` | Run isolated code/commands in an ephemeral sandbox (`--runtime bash\|python\|node`, `--timeout 1..300`, `--network`; propagates remote exit code) | Yes |
 | `atlantica tifinagh [text]` | Offline IRCAM Neo-Tifinagh / Latin / Arabic converter (`--to tifinagh\|latin\|arabic\|all`) | No |
-| `atlantica warmup [model]` | Pre-warm `atlantica-1.5`, `atlantica-1.0`, `atlantica-asr-1.5`, `atlantica-asrt-1.5`, `atlantica-asr-1.0`, `atlantica-tts-1.0` (or `--all`) | Yes |
+| `atlantica warmup [model]` | Pre-warm `atlantica-1.0`, `atlantica-flash-1.0`, `atlantica-asr-1.5`, `atlantica-asrt-1.5`, `atlantica-asr-1.0`, `atlantica-tts-1.0` (or `--all`) | Yes |
 | `atlantica init` | Scaffold `.env.example` and OpenAI-SDK starter (`--lang ts\|js\|python`) | No |
 
 ## Retries and exit codes
@@ -94,7 +94,7 @@ atlantica sandbox exec "python3 -c 'print(6 * 7)'" --runtime python --timeout 30
 
 ## Data Retention
 
-The API serves only Atlantica's own models (`atlantica-1.5`, `atlantica-1.0`, `atlantica-asr-1.5`, `atlantica-asr-1.0`, `atlantica-tts-1.0`), all with zero data retention (`X-Atlantica-ZDR: enforced`).
+The API serves only Atlantica's own models (`atlantica-1.0`, `atlantica-flash-1.0`, `atlantica-asr-1.5`, `atlantica-asr-1.0`, `atlantica-tts-1.0`), all with zero data retention (`X-Atlantica-ZDR: enforced`).
 
 ## Global Flags & Environment Variables
 

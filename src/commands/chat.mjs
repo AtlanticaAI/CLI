@@ -6,7 +6,7 @@ export async function cmdChat(args, ctx) {
   const { values, positionals } = parseArgs({
     args,
     options: {
-      model: { type: "string", short: "m", default: "atlantica-1.5" },
+      model: { type: "string", short: "m", default: "atlantica-1.0" },
       effort: { type: "string", short: "e" },
       system: { type: "string", short: "s" },
       "max-tokens": { type: "string" },
@@ -25,10 +25,10 @@ export async function cmdChat(args, ctx) {
       [
         "Usage: atlantica chat [prompt] [options]",
         "",
-        "Send a prompt (positional or via stdin) to Atlantica 1.5 (default) or Atlantica 1.0.",
+        "Send a prompt (positional or via stdin) to Atlantica 1.0 (default) or Atlantica Flash 1.0.",
         "",
         "Options:",
-        "  -m, --model <id>              atlantica-1.5 (default) or atlantica-1.0",
+        "  -m, --model <id>              atlantica-1.0 (default) or atlantica-flash-1.0",
         "  -e, --effort <level>          Reasoning effort: fast (medium), balanced (high), deep (xhigh), low, none",
         "  -s, --system <text>           Optional system instructions",
         "      --max-tokens <n>          Maximum completion tokens",
@@ -41,7 +41,7 @@ export async function cmdChat(args, ctx) {
         "",
         "Examples:",
         '  atlantica chat "Chno kaygol lfasl 5 men dostour 2011?" --effort balanced --citations',
-        '  echo "Explain this in Darija" | atlantica chat --model atlantica-1.0 --stream',
+        '  echo "Explain this in Darija" | atlantica chat --model atlantica-flash-1.0 --stream',
       ].join("\n") + "\n",
     );
     return;

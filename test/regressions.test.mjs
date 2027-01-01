@@ -387,9 +387,9 @@ describe("@atlantica/cli regressions", () => {
     it("rejects mismatched unit flags on estimate with exit code 2", async () => {
       respond = (_req, res) =>
         json(res, 200, {
-          models: [{ id: "atlantica-1.0", kind: "chat", lab: "atlantica", provider: "atlantica", price: { basis: "tokens", in: 2, out: 6 } }],
+          models: [{ id: "atlantica-flash-1.0", kind: "chat", lab: "atlantica", provider: "atlantica", price: { basis: "tokens", in: 2, out: 6 } }],
         });
-      const r = await run(["estimate", "atlantica-1.0", "--seconds", "60", "--json"]);
+      const r = await run(["estimate", "atlantica-flash-1.0", "--seconds", "60", "--json"]);
       assert.equal(r.code, 2);
       const parsed = JSON.parse(r.stdout);
       assert.equal(parsed.error.code, 2);
@@ -590,7 +590,7 @@ describe("@atlantica/cli regressions", () => {
       respond = (_req, res) =>
         json(res, 200, {
           version: 1,
-          models: [{ id: "atlantica-1.5", kind: "chat" }],
+          models: [{ id: "atlantica-1.0", kind: "chat" }],
         });
 
       const first = await fetchCatalog(runtime);
@@ -599,7 +599,7 @@ describe("@atlantica/cli regressions", () => {
 
       // Second call within TTL must hit disk cache without another HTTP request
       const second = await fetchCatalog(runtime);
-      assert.equal(second.models[0].id, "atlantica-1.5");
+      assert.equal(second.models[0].id, "atlantica-1.0");
       assert.equal(requests.length, 1);
 
       // Expired TTL refetches
